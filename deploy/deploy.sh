@@ -112,7 +112,8 @@ push --delete \
   "$SRC/server/" "$PTS_HOST:/opt/pts/server/"
 
 echo "==> Installing API dependencies and restarting"
-remote 'cd /opt/pts/server && npm ci --omit=dev --no-audit --no-fund --loglevel=error && sudo systemctl restart pts-api'
+# daemon-reload first so an edited /etc/systemd/system/pts-api.service is picked up
+remote 'cd /opt/pts/server && npm ci --omit=dev --no-audit --no-fund --loglevel=error && sudo systemctl daemon-reload && sudo systemctl restart pts-api'
 health
 
 echo "==> Uploading the site"
