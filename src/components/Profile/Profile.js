@@ -137,8 +137,9 @@ function aggregateProfileStats(statsMap = {}) {
     plus2Count += Number(stats.Plus2Count || 0);
     sumFinalTimeMs += Number(stats.SumFinalTimeMs || 0);
 
-    const single = Number(stats.BestSingleMs);
-    if (Number.isFinite(single)) {
+    // null means no best yet; Number(null) would be 0 and win every Math.min.
+    const single = stats.BestSingleMs == null ? NaN : Number(stats.BestSingleMs);
+    if (Number.isFinite(single) && single > 0) {
       bestSingleMs = bestSingleMs == null ? single : Math.min(bestSingleMs, single);
     }
   }

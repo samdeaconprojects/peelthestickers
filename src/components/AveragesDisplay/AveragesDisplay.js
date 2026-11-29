@@ -67,8 +67,10 @@ function computeColumnStats(times, solves, column, overallSessionStats, showStri
 
   // Best: prefer the whole-session stat, fall back to the solves loaded here.
   let best = "N/A";
-  const overallBest = Number(overallSessionStats?.[column.bestStat]);
-  if (Number.isFinite(overallBest)) {
+  // The server sends null when it has no best yet; Number(null) would be 0.
+  const storedBest = overallSessionStats?.[column.bestStat];
+  const overallBest = storedBest == null || storedBest === "" ? NaN : Number(storedBest);
+  if (Number.isFinite(overallBest) && overallBest > 0) {
     best = overallBest;
   } else if (hasWindow) {
     let bestNumeric = Infinity;
