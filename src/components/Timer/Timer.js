@@ -365,6 +365,9 @@ function Timer({
   // live 3D cube view (moves + gyro)
   const smartCube3DRef = useRef(null);
   const cubeGyroRef = useRef(null);
+  // When the last gyro reading arrived: a move only records the orientation if
+  // the gyro is still reporting (a stale reading would claim the cube never turned).
+  const cubeGyroAtRef = useRef(0);
   const show3DCube = isCubeMode && settings?.cubeShow3D !== false && !inPlayerBar;
 
   // While a smart cube is connected its live view takes the top-right puzzle
@@ -771,6 +774,13 @@ function Timer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCubeMode]);
 
+  // Core orientation right now (for the reconstruction), if the gyro is live.
+  const freshGyro = () => {
+    const q = cubeGyroRef.current;
+    if (!q || Date.now() - cubeGyroAtRef.current > 1000) return null;
+    return { x: q.x, y: q.y, z: q.z, w: q.w };
+  };
+
   const finalizeCubeSolve = async (reason = 'unknown') => {
     if (cubeFinalizingRef.current) return;
     cubeFinalizingRef.current = true;
@@ -985,6 +995,7 @@ function Timer({
         onGyro: ({ quaternion }) => {
           if (!quaternion) return;
           cubeGyroRef.current = quaternion;
+          cubeGyroAtRef.current = Date.now();
           smartCube3DRef.current?.setQuaternion(quaternion);
           try {
             window.dispatchEvent(
@@ -1074,7 +1085,7 @@ function Timer({
             }
 
             cubeSamplesRef.current.push({ cubeTs, hostTs });
-            cubeMoveLogRef.current.push({ move: mv, cubeTs, hostTs });
+            cubeMoveLogRef.current.push({ move: mv, cubeTs, hostTs, q: freshGyro() });
             if (!solveStartTrustedRef.current) requestFaceletsControlled();
 
             startLocalStopwatch();
@@ -1085,7 +1096,7 @@ function Timer({
 
           if (cubePhaseRef.current === 'solving') {
             cubeSamplesRef.current.push({ cubeTs, hostTs });
-            cubeMoveLogRef.current.push({ move: mv, cubeTs, hostTs });
+            cubeMoveLogRef.current.push({ move: mv, cubeTs, hostTs, q: freshGyro() });
 
             if (isFaceletStateSolved(cubeStateRef.current)) {
               finalizeCubeSolve('solved');

@@ -10,6 +10,8 @@ import {
   stickerHome,
 } from "./cube3";
 import { PLL_ALGS, getPllTable, recognizePll } from "./lastLayer";
+import { quatForFaceMap, mulQuat, normalizeQuat, gyroTrack } from "./orientation";
+import { faceMapForRotation } from "./cube3";
 import { analyzeSolve, reconstructionText } from "./analyze";
 
 // Re-orient a physical state so every centre is on its own face (the cube frame
@@ -25,11 +27,33 @@ const FACE_TURNS = [];
 for (const f of "URFDLB") for (const s of ["", "'", "2"]) FACE_TURNS.push(f + s);
 
 // Simulate a smart cube: physical moves (any notation) -> reported quarter turns.
-function simulate(physicalAlg, { gap = 300, sliceGap = 25, start = SOLVED } = {}) {
+// Rotation that re-holds a physical state in the cube frame.
+function holdOf(state) {
+  const from = "URFDLB".split("").find((f) => centerOf(state, f) === "U");
+  const fromF = "URFDLB".split("").find((f) => centerOf(state, f) === "F");
+  return rotationBringing(from, "U", fromF, "F") || "";
+}
+
+// The core's orientation (cube frame -> world) while the solver holds `state`,
+// with a hand's wobble and an arbitrary heading, like a real gyro.
+function gyroReading(state, rnd, { noise, yaw }) {
+  const map = faceMapForRotation(invertAlg(holdOf(state)));
+  const tilt = normalizeQuat({ w: 1, x: rnd() * noise, y: rnd() * noise, z: rnd() * noise });
+  const heading = { w: Math.cos(yaw / 2), x: 0, y: Math.sin(yaw / 2), z: 0 };
+  return mulQuat(heading, mulQuat(tilt, quatForFaceMap(map)));
+}
+
+function simulate(physicalAlg, { gap = 300, sliceGap = 25, start = SOLVED, gyro = null } = {}) {
   let phys = start;
   const out = [];
   let t = 0;
+  let seed = 3;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648 - 0.5;
+  };
   for (const tok of tokenizeAlg(physicalAlg)) {
+    const q = gyro ? gyroReading(phys, rnd, gyro) : undefined;
     const before = toCubeFrame(phys);
     phys = applyMove(phys, tok);
     const after = toCubeFrame(phys);
@@ -62,7 +86,7 @@ function simulate(physicalAlg, { gap = 300, sliceGap = 25, start = SOLVED } = {}
       }
     }
     t += gap;
-    quarters.forEach((q, i) => out.push({ move: q, t: t + i * sliceGap }));
+    quarters.forEach((mv, i) => out.push(q ? { move: mv, t: t + i * sliceGap, q } : { move: mv, t: t + i * sliceGap }));
     t += (quarters.length - 1) * sliceGap;
   }
   const t0 = out[0]?.t || 0;
@@ -243,6 +267,99 @@ describe("analyzeSolve", () => {
     expect(f2l[1].stm).toBe(4);
   });
 
+  // A real solve: an M' in the OLL came in as L, a wobble, and a late R'.
+  // Missing that slice used to leave the hold off by an x for the rest of the
+  // solve, so the PLL read as F and D turns.
+  const ollSliceSolve = [
+    ["cross", "D B' L' R' D"],
+    ["pair1", "y' U2 R' U R L' U L"],
+    ["pair2", "U2 F' U F"],
+    ["pair3", "y2 U2 F' U2 F U' R U R'"],
+    ["pair4", "L' U L U' F U F'"],
+    ["oll", "y M' U M U2 M' U M"],
+    ["pll", "U' R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R U2"],
+  ];
+  const textOf = (s) => s.tokens.map((x) => x.text).join(" ");
+
+  test("a slice reported loosely (with a wobble between) keeps the hold", () => {
+    const all = ollSliceSolve.map((x) => x[1]).join(" ");
+    const phys = applyAlg(SOLVED, invertAlg(all));
+    const start = toCubeFrame(phys);
+    const moves = simulate(all, { start: phys });
+    const n = simulate(ollSliceSolve.slice(0, 5).map((x) => x[1]).join(" ") + " y", { start: phys }).length;
+    // first half of the M' at n, second half 300ms late, a U U' wobble between
+    const wobble = "UD".includes(moves[n].move[0]) ? "F" : "U";
+    const loose = [
+      ...moves.slice(0, n + 1),
+      { move: wobble, t: moves[n].t + 90 },
+      { move: `${wobble}'`, t: moves[n].t + 150 },
+      ...moves.slice(n + 1).map((m) => ({ ...m, t: m.t + 300 })),
+    ];
+    for (const ms of [moves, loose]) {
+      const a = analyzeSolve({ startState: start, moves: ms });
+      expect(a.method).toBe("CFOP");
+      const oll = a.steps.find((s) => s.key === "oll");
+      const pll = a.steps.find((s) => s.key === "pll");
+      expect(textOf(oll)).toBe("y M' U M U2 M' U M");
+      expect(oll.caseName).toMatch(/^OLL 28/);
+      expect(textOf(pll)).toBe(ollSliceSolve[6][1]);
+      expect(pll.caseName).toBe("F perm");
+      expect(isSolved(applyAlg(applyAlg(start, a.rotation), a.steps.flatMap((s) => s.tokens.map((x) => x.text))))).toBe(true);
+    }
+  });
+
+  test("OLLs with r read as r, F2L inserts with L stay L", () => {
+    const solution = [
+      "D2 F' R B' L2 D'",
+      "U L U' L'",
+      "R U R' U R U2 R'",
+      "r U R' U' r' F R F'",
+      "R U R' U' R' F R2 U' R' U' R U R' F' U",
+    ];
+    const all = solution.join(" ");
+    const phys = applyAlg(SOLVED, invertAlg(all));
+    const a = analyzeSolve({ startState: toCubeFrame(phys), moves: simulate(all, { start: phys }) });
+    const all2 = a.steps.map(textOf).join(" ");
+    expect(all2).toContain("U L U' L'");
+    expect(all2).toContain("r U R' U' r' F R F'");
+    expect(all2).toContain("R U R' U' R' F R2 U' R' U' R U R' F' U");
+  });
+
+  test("with a gyro, rotations the cube can't report are shown", () => {
+    const steps = [
+      "x2 y D B' L' R' D",
+      "y' U2 R' U R L' U L",
+      "U2 R' U R",
+      "y2 U2 F' U2 F U' R U R'",
+      "L' U L U' F U F'",
+      "y r U R' U' r' F R F'",
+      "x R' U R' D2 R U' R' D2 R2 x' U",
+    ];
+    const all = steps.join(" ");
+    const phys = applyAlg(SOLVED, invertAlg(all));
+    const start = toCubeFrame(phys);
+    const moves = simulate(all, { start: phys, gyro: { noise: 0.4, yaw: 0.7 } });
+    const a = analyzeSolve({ startState: start, moves });
+    expect(a.gyro).toBe(true);
+    // everything after the inspection rotation reads exactly as it was done
+    const shown = a.steps.flatMap((s) => s.tokens.map((x) => x.text)).join(" ");
+    expect(shown).toBe(steps.join(" ").replace(/^x2 y /, ""));
+    expect(a.steps.find((s) => s.key === "pll").caseName).toBe("Aa perm");
+    expect(isSolved(applyAlg(start, a.displayAlg))).toBe(true);
+
+    // The same solve without the gyro still reads validly and keeps the LL on U.
+    const blind = analyzeSolve({ startState: start, moves: moves.map(({ q, ...m }) => m) });
+    expect(blind.gyro).toBe(false);
+    expect(isSolved(applyAlg(start, blind.displayAlg))).toBe(true);
+    expect(textOf(blind.steps.find((s) => s.key === "oll"))).toBe("y r U R' U' r' F R F'");
+  });
+
+  test("a gyro that stopped reporting is ignored", () => {
+    const moves = [{ move: "R", t: 0, q: [1, 0, 0, 0] }, { move: "U", t: 100, q: [1, 0, 0, 0] }];
+    expect(gyroTrack(moves)).toBeNull();
+    expect(gyroTrack([{ move: "R", t: 0 }, { move: "U", t: 100 }])).toBeNull();
+  });
+
   test("double turns merge only when quick", () => {
     const start = applyAlg(SOLVED, "R2 U");
     const quick = analyzeSolve({ startState: start, moves: [{ move: "U'", t: 0 }, { move: "R", t: 400 }, { move: "R", t: 480 }] });
@@ -273,5 +390,24 @@ describe("solve records", () => {
     const v1 = readSmartRecord({ Reason: "solved", Moves: [{ move: "U", hostTs: 0, facelets: null }, { move: "R", hostTs: 300 }] });
     expect(isSolved(applyAlg(v1.startState, "U R"))).toBe(true);
     expect(v1.moves[1].t).toBe(300);
+  });
+  test("gyro orientation is stored per move in the cube frame and read back", () => {
+    // provider frame: +X red, +Y blue, +Z white; a quarter turn about white = y
+    const s2 = Math.SQRT1_2;
+    const rec = buildSmartRecord({
+      provider: "gan",
+      reason: "solved",
+      startState: applyAlg(SOLVED, "U' R'"),
+      moves: [
+        { move: "R", cubeTs: 1, hostTs: 2, q: { x: 0, y: 0, z: 0, w: 1 } },
+        { move: "U", cubeTs: 100, hostTs: 102, q: { x: 0, y: 0, z: s2, w: s2 } },
+      ],
+    });
+    expect(rec.Orient).toEqual([[1000, 0, 0, 0], [707, 0, 707, 0]]);
+    const back = readSmartRecord(rec);
+    expect(back.moves[1].q).toEqual([0.707, 0, 0.707, 0]);
+    // mostly missing: not stored
+    const none = buildSmartRecord({ provider: "gan", reason: "solved", startState: SOLVED, moves: [{ move: "R", hostTs: 0 }, { move: "R'", hostTs: 9 }] });
+    expect(none.Orient).toBeUndefined();
   });
 });

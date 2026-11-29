@@ -456,3 +456,17 @@ test("buildSolveItem keeps smart-cube step splits and drops malformed ones", () 
   assert.strictEqual(bad.SmartCube.Splits, undefined);
   assert.strictEqual(bad.SmartCube.Moves, "R U R' U'");
 });
+
+test("smart cube gyro orientation is kept when well formed", () => {
+  const build = (smart) =>
+    require("./ptsCore").buildSolveItem({ userID: "u", event: "333", sessionID: "main", rawTimeMs: 300, tags: { SmartCube: smart } });
+  const smart = { Moves: "R U R' U'", MoveTimes: [0, 100, 200, 300] };
+  const orient = [[1000, 0, 0, 0], null, [707, 0, 707, 0], [0, 0, 1000, 0]];
+  assert.deepStrictEqual(build({ ...smart, Orient: orient }).SmartCube.Orient, orient);
+  // wrong length, non-integers, out of range, wrong shape: dropped, solve kept
+  for (const bad of [orient.slice(1), [[1.5, 0, 0, 0], null, null, null], [[5000, 0, 0, 0], null, null, null], [["a"], null, null, null], "x"]) {
+    const item = build({ ...smart, Orient: bad });
+    assert.strictEqual(item.SmartCube.Orient, undefined);
+    assert.strictEqual(item.SmartCube.Moves, "R U R' U'");
+  }
+});

@@ -2090,6 +2090,7 @@ function sanitizeSmartCube(input) {
   const facelets = (v) => (typeof v === "string" && /^[URFDLB]{54}$/.test(v) ? v : null);
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
+  const orient = sanitizeSmartOrient(input.Orient, moves.length);
   return {
     Version: num(input.Version) ?? 2,
     Provider: str(input.Provider, 40),
@@ -2100,8 +2101,27 @@ function sanitizeSmartCube(input) {
     FinalFacelets: facelets(input.FinalFacelets),
     Moves: moves.join(" "),
     MoveTimes: times.map((t) => Math.round(t)),
+    ...(orient ? { Orient: orient } : {}),
     ...(sanitizeSmartSplits(input.Splits) ? { Splits: sanitizeSmartSplits(input.Splits) } : {}),
   };
+}
+
+// Gyro cubes: core orientation at each move, [w, x, y, z] x1000 integers (or
+// null for a move with no reading). Lets the reconstruction see rotations.
+function sanitizeSmartOrient(input, count) {
+  if (!Array.isArray(input) || input.length !== count) return null;
+  const out = [];
+  for (const q of input) {
+    if (q == null) {
+      out.push(null);
+      continue;
+    }
+    if (!Array.isArray(q) || q.length !== 4) return null;
+    const v = q.map(Number);
+    if (!v.every((n) => Number.isInteger(n) && Math.abs(n) <= 1001)) return null;
+    out.push(v);
+  }
+  return out;
 }
 
 // Per-step breakdown derived from the moves (src/smart/recon/splits.js), kept

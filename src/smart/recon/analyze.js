@@ -14,6 +14,7 @@ import {
   applyMove,
   centerOf,
   allOrientations,
+  applyAlg,
   faceMapForRotation,
   isSolved,
   parseToken,
@@ -22,7 +23,8 @@ import {
   rotationBringing,
 } from "./cube3";
 import { describeOll, recognizePll, withBottomOn } from "./lastLayer";
-import { buildDisplay, displayFaceAfter } from "./display";
+import { buildDisplay, displayFaceAfter, gyroHolds, rotationForHold } from "./display";
+import { gyroTrack } from "./orientation";
 
 export const FACE_COLOURS = {
   U: "white",
@@ -262,6 +264,20 @@ function rouxRotation(ms, fbStep, pick) {
   return rotationBringing(pick.bottom, "D", pick.side, "L") ?? "";
 }
 
+// Holds at the first move that put `bottom` on D by the time the gyro reads
+// `map` (face f points where face map[f] pointed at the first move).
+function startHoldsFor(map, bottom) {
+  const out = [];
+  for (const alg of allOrientations()) {
+    const centres = applyAlg(SOLVED, alg);
+    // display face of cube-frame face map[bottom] at the start
+    let p = null;
+    for (const f of "URFDLB") if (centerOf(centres, f) === map[bottom]) p = f;
+    if (p === "D") out.push(centres);
+  }
+  return out;
+}
+
 // ---- assembly -----------------------------------------------------------------
 
 const LABELS = {
@@ -326,7 +342,7 @@ function normaliseMoves(moves) {
     const p = parseToken(token);
     if (!p || !/^[URFDLB]$/.test(p.base) || !p.amount) continue;
     const t = Number(m?.t);
-    out.push({ move: token, face: p.base, amount: p.amount, t: Number.isFinite(t) ? t : null });
+    out.push({ move: token, face: p.base, amount: p.amount, t: Number.isFinite(t) ? t : null, q: m?.q ?? null });
   }
   // Fill missing timestamps by carrying the last known one forward.
   let last = 0;
@@ -402,6 +418,11 @@ export function analyzeSolve({ startState, moves, method, timingsOnly = false, f
       // CFOP solvers rotate (y) freely; Roux keeps its hold.
       autoRotate: chosen === "CFOP",
       wideLeft: chosen === "Roux" && e.key !== "fb",
+      // CFOP: turns may be wide turns or slices the cube reported loosely, and
+      // every step ends with the cross face on the bottom.
+      flexible: chosen === "CFOP",
+      phase: e.key === "cross" ? "cross" : e.key === "oll" || e.key === "pll" ? "ll" : "f2l",
+      anchor: chosen === "CFOP" && bottom ? bottom : null,
     });
     from = e.end;
   }
@@ -471,7 +492,24 @@ export function analyzeSolve({ startState, moves, method, timingsOnly = false, f
 
   if (chosen === "Roux" && pick?.score) rotation = rouxRotation(ms, steps[0], pick);
 
-  const display = buildDisplay(ms, steps, rotation);
+  let display = null;
+  let gyroUsed = false;
+  const track = chosen === "CFOP" && bottom ? gyroTrack(ms) : null;
+  if (track) {
+    // The gyro knows every turn of the cube since the first move, but not how
+    // it was held then. The cross face was on the bottom when the cross was
+    // done, which leaves the four ways round it: take the most natural reading.
+    const at = Math.max(0, Math.min(ms.length - 1, steps[0].to - 1));
+    for (const start of startHoldsFor(track[at], bottom)) {
+      const d = buildDisplay(ms, steps, rotationForHold(start), { gyroHolds: gyroHolds(track, start) });
+      if (!display || d.cost < display.cost) {
+        display = d;
+        rotation = rotationForHold(start);
+      }
+    }
+    gyroUsed = !!display;
+  }
+  if (!display) display = buildDisplay(ms, steps, rotation);
   steps.forEach((s, i) => {
     s.tokens = display.steps[i];
     s.stm = s.tokens.filter((x) => !x.rotation).length;
@@ -494,6 +532,7 @@ export function analyzeSolve({ startState, moves, method, timingsOnly = false, f
     tps: totalMs > 0 ? totalStm / (totalMs / 1000) : null,
     solved: endsSolved,
     displayAlg: display.alg,
+    gyro: gyroUsed,
   };
 }
 

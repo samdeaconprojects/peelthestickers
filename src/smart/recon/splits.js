@@ -22,7 +22,7 @@
 import { analyzeSolve } from "./analyze";
 import { readSmartRecord, smartKey } from "./solveRecord";
 
-export const SPLITS_VERSION = 3;
+export const SPLITS_VERSION = 4;
 
 const ALG_MAX = 160;
 const AMOUNT = { "": 1, "2": 2, "'": 3 };

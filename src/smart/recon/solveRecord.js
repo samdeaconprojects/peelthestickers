@@ -8,11 +8,27 @@
 //     StartFacelets: "<54 chars, cube frame, before the first move>",
 //     Moves: "R U R' ...",          // cube-frame quarter turns as reported
 //     MoveTimes: [0, 143, ...],     // ms from the first move
+//     Orient: [[w, x, y, z], ...],  // optional, gyro cubes: core orientation at
+//                                   // each move, cube frame, x1000 integers
 //     FinalFacelets }
 // Version 1 (older solves) stored Moves as [{ move, hostTs, cubeTs, facelets }]
 // and no start state; we rebuild it by undoing the moves from solved.
 
 import { SOLVED, applyAlg, invertAlg, isSolved, parseToken } from "./cube3";
+import { normalizeQuat, providerToCubeFrame } from "./orientation";
+
+// Orientation per move (provider quaternions) -> stored form, or null when
+// the cube has no gyro (or it wasn't reporting for most of the solve).
+function packOrient(list) {
+  const out = list.map((m) => {
+    const q = m?.q;
+    if (!q || ![q.x, q.y, q.z, q.w].every(Number.isFinite)) return null;
+    const c = normalizeQuat(providerToCubeFrame(q));
+    return [c.w, c.x, c.y, c.z].map((v) => Math.round(v * 1000) || 0);
+  });
+  const have = out.filter(Boolean).length;
+  return list.length && have >= Math.ceil(list.length * 0.7) ? out : null;
+}
 
 /**
  * Per-move times (ms since the first move) from [{ cubeTs, hostTs }] samples.
@@ -85,11 +101,12 @@ export function buildSmartRecord({
   provider,
   reason,
   startState,
-  moves, // [{ move, cubeTs, hostTs }]
+  moves, // [{ move, cubeTs, hostTs, q? }]
   finalFacelets,
 }) {
   const list = Array.isArray(moves) ? moves : [];
   const times = fitMoveTimes(list);
+  const orient = packOrient(list);
   return {
     Version: 2,
     Provider: provider || null,
@@ -99,6 +116,7 @@ export function buildSmartRecord({
     StartFacelets: startState && String(startState).length === 54 ? String(startState) : null,
     Moves: list.map((m) => m.move).join(" "),
     MoveTimes: times,
+    ...(orient ? { Orient: orient } : {}),
     FinalFacelets: finalFacelets || null,
   };
 }
@@ -120,7 +138,12 @@ export function readSmartRecord(smart) {
   if (typeof smart.Moves === "string") {
     const tokens = smart.Moves.split(/\s+/).filter(Boolean);
     const times = Array.isArray(smart.MoveTimes) ? smart.MoveTimes : [];
-    moves = tokens.map((move, i) => ({ move, t: Number(times[i]) }));
+    const orient = Array.isArray(smart.Orient) && smart.Orient.length === tokens.length ? smart.Orient : null;
+    moves = tokens.map((move, i) => {
+      const o = orient?.[i];
+      const q = Array.isArray(o) && o.length === 4 && o.every(Number.isFinite) ? o.map((v) => v / 1000) : null;
+      return q ? { move, t: Number(times[i]), q } : { move, t: Number(times[i]) };
+    });
   } else if (Array.isArray(smart.Moves)) {
     const raw = smart.Moves.filter((m) => m && (m.move || m.m));
     const times = fitMoveTimes(raw.map((m) => ({ cubeTs: Number(m.cubeTs), hostTs: Number(m.hostTs) })));

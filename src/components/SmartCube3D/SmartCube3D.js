@@ -20,6 +20,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import Cube3D from "../Cube3D/Cube3D";
 import { SOLVED, applyMove, parseToken } from "../../smart/recon/cube3";
+import { conjQuat, mulQuat, normalizeQuat, providerToCubeFrame } from "../../smart/recon/orientation";
 import "./SmartCube3D.css";
 
 const QUARTER_MS = 150;
@@ -37,18 +38,11 @@ function turnMs(token, backlog) {
   return Math.max(MIN_MS, base / (1 + 0.7 * backlog));
 }
 
-// gan-web-bluetooth reports orientation with +X red (R), +Y blue (B), +Z white
-// (U). Our cube frame is x = R, y = U, z = F, so (x, y, z) -> (x, z, -y).
-function toCubeFrame(q) {
-  return { x: q.x, y: q.z, z: -q.y, w: q.w };
-}
-
-function normalize(q) {
-  const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
-  return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
-}
-
-const conj = (q) => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
+// Provider quaternions -> cube frame (x = R, y = U, z = F): shared with the
+// reconstruction so the solve record and this view agree on orientation.
+const toCubeFrame = providerToCubeFrame;
+const normalize = normalizeQuat;
+const conj = conjQuat;
 
 // Spherical interpolation a -> b by t (shortest way round).
 function slerp(a, b, t) {
@@ -74,14 +68,7 @@ function slerp(a, b, t) {
 
 const quatDot = (a, b) => Math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
 
-function mul(a, b) {
-  return {
-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-  };
-}
+const mul = mulQuat;
 
 const SmartCube3D = forwardRef(function SmartCube3D(
   { className = "", showHomeButton = true, initialState = null, placement = "timer" },
