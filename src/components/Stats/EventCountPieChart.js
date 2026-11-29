@@ -1,5 +1,6 @@
 import React from "react";
 import PieChart from "./PieChart";
+import { formatEventLabel } from "./AllEventsTimeMatrix";
 
 function EventCountPieChart({ sessions, sessionStats, profileColor }) {
   const hasStats = sessionStats && typeof sessionStats === "object";
@@ -36,7 +37,8 @@ function EventCountPieChart({ sessions, sessionStats, profileColor }) {
   }
 
   const data = Object.entries(eventCounts).map(([event, count]) => ({
-    label: event,
+    // event codes ("333") -> names ("3x3"), same as the Stats event cards
+    label: formatEventLabel(event),
     value: count,
     solves: [],
   }));

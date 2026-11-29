@@ -8098,6 +8098,89 @@ function App() {
     !(sharedSession && activeSharedMessage && !isHostedSharedSession(sharedSession));
 
   // Home time list, rendered below the timer or (layout "vertical") beside it.
+  // Average detail (and a solve opened from it). Shared by the home time list
+  // and the player bar's time list on every other page.
+  const renderAverageDetailModals = () => (
+    <>
+    {selectedAverageSolves.length > 0 && (
+      <AverageDetailModal
+        isOpen={selectedAverageSolves.length > 0}
+        title={`Average Detail (${selectedAverageSolves.length})`}
+        subtitle={`${eventKey === "333" ? "3x3" : eventKey} · ${currentSession}`}
+        solves={selectedAverageSolves}
+        addPost={addPost}
+        saveToProfile={addPostToProfile}
+        tagConfig={homeTagConfig}
+        tagColors={currentTagColors}
+        profileColor={user?.Color || user?.color || "#2EC4B6"}
+        userID={practiceMode ? null : user?.UserID}
+        setSessions={setSessions}
+        sessionsList={sessionsList}
+        onClose={() => {
+          setSelectedAverageSolves([]);
+        }}
+        onSolveOpen={(solve) => {
+          if (!solve) return;
+          setSelectedAverageSolve({ ...solve, userID: user?.UserID });
+        }}
+      />
+    )}
+
+    {selectedAverageSolve && (
+      <Detail
+        solve={selectedAverageSolve}
+        profileColor={user?.Color || user?.color || "#2EC4B6"}
+        onClose={() => setSelectedAverageSolve(null)}
+        deleteTime={() => {
+          const selected = selectedAverageSolve;
+          if (!selected) return;
+
+          if (practiceMode) {
+            const idx = solvesSourceForDetail.findIndex(
+              (s) => s.solveRef === selected.solveRef
+            );
+            if (idx < 0) return;
+            deletePracticeTime(idx);
+          } else {
+            deleteTime(eventKey, selected.solveRef);
+          }
+        }}
+        addPost={addPost}
+        saveToProfile={addPostToProfile}
+        applyPenalty={applyPenalty}
+        userID={user?.UserID}
+        setSessions={setSessions}
+        sessionsList={sessionsList}
+        tagConfig={homeTagConfig}
+        cubeModelOptions={cubeModelHistoryOptions}
+        discoveredTagOptions={mergedHomeTagOptions}
+        tagColors={currentTagColors}
+        onTagColorsChange={(next) => {
+          let nextCatalog = tagColorCatalog;
+
+          Object.entries(next || {}).forEach(([field, valueMap]) => {
+            Object.entries(valueMap || {}).forEach(([value, color]) => {
+              nextCatalog = setTagColorCatalogValue(
+                nextCatalog,
+                eventKey,
+                field,
+                value,
+                color
+              );
+            });
+          });
+
+          setUser((prev) => ({
+            ...(prev || {}),
+            TagColorCatalog: nextCatalog,
+          }));
+          queueTagColorCatalogSave(nextCatalog);
+        }}
+      />
+    )}
+    </>
+  );
+
   const renderHomeTimeList = (layout = "default") => (
     <TimeList
       layout={layout}
@@ -8730,82 +8813,7 @@ function App() {
                     </div>
                   )}
 
-                  {selectedAverageSolves.length > 0 && (
-                    <AverageDetailModal
-                      isOpen={selectedAverageSolves.length > 0}
-                      title={`Average Detail (${selectedAverageSolves.length})`}
-                      subtitle={`${eventKey === "333" ? "3x3" : eventKey} · ${currentSession}`}
-                      solves={selectedAverageSolves}
-                      addPost={addPost}
-                      saveToProfile={addPostToProfile}
-                      tagConfig={homeTagConfig}
-                      tagColors={currentTagColors}
-                      profileColor={user?.Color || user?.color || "#2EC4B6"}
-                      userID={practiceMode ? null : user?.UserID}
-                      setSessions={setSessions}
-                      sessionsList={sessionsList}
-                      onClose={() => {
-                        setSelectedAverageSolves([]);
-                      }}
-                      onSolveOpen={(solve) => {
-                        if (!solve) return;
-                        setSelectedAverageSolve({ ...solve, userID: user?.UserID });
-                      }}
-                    />
-                  )}
-
-                  {selectedAverageSolve && (
-                    <Detail
-                      solve={selectedAverageSolve}
-                      profileColor={user?.Color || user?.color || "#2EC4B6"}
-                      onClose={() => setSelectedAverageSolve(null)}
-                      deleteTime={() => {
-                        const selected = selectedAverageSolve;
-                        if (!selected) return;
-
-                        if (practiceMode) {
-                          const idx = solvesSourceForDetail.findIndex(
-                            (s) => s.solveRef === selected.solveRef
-                          );
-                          if (idx < 0) return;
-                          deletePracticeTime(idx);
-                        } else {
-                          deleteTime(eventKey, selected.solveRef);
-                        }
-                      }}
-                      addPost={addPost}
-                      saveToProfile={addPostToProfile}
-                      applyPenalty={applyPenalty}
-                      userID={user?.UserID}
-                      setSessions={setSessions}
-                      sessionsList={sessionsList}
-                      tagConfig={homeTagConfig}
-                      cubeModelOptions={cubeModelHistoryOptions}
-                      discoveredTagOptions={mergedHomeTagOptions}
-                      tagColors={currentTagColors}
-                      onTagColorsChange={(next) => {
-                        let nextCatalog = tagColorCatalog;
-
-                        Object.entries(next || {}).forEach(([field, valueMap]) => {
-                          Object.entries(valueMap || {}).forEach(([value, color]) => {
-                            nextCatalog = setTagColorCatalogValue(
-                              nextCatalog,
-                              eventKey,
-                              field,
-                              value,
-                              color
-                            );
-                          });
-                        });
-
-                        setUser((prev) => ({
-                          ...(prev || {}),
-                          TagColorCatalog: nextCatalog,
-                        }));
-                        queueTagColorCatalogSave(nextCatalog);
-                      }}
-                    />
-                  )}
+                  {renderAverageDetailModals()}
                 </div>
               }
             />
@@ -9035,6 +9043,7 @@ function App() {
       {!isHomePage && !hidePlayerBarSignedOut && !playerBarSuppressed && playerBarVisible && (
         <PlayerBar
           isSignedIn={isSignedIn}
+          onAverageClick={(solveArray) => setSelectedAverageSolves(solveArray)}
           sessions={sessions}
           currentEvent={currentEvent}
           currentSession={currentSession}
@@ -9106,6 +9115,9 @@ function App() {
           onHide={() => setPlayerBarVisible(false)}
         />
       )}
+
+      {/* Home renders these inside its own route; elsewhere the player bar opens them */}
+      {!isHomePage && renderAverageDetailModals()}
 
       {!isHomePage && !hidePlayerBarSignedOut && !playerBarSuppressed && !playerBarVisible && (
         <div className="toggle-bar" style={{ bottom: "12px" }}>

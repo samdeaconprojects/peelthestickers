@@ -573,7 +573,15 @@ function TimeList({
   }, [solvesSafe.length, colsPerRow, rowsToDisplay]);
 
   const validCurrentPage = Math.min(Math.max(currentPage, 0), Math.max(0, maxPage));
-  const startIndex = validCurrentPage * colsPerRow * rowsToDisplay;
+  // The player bar pages back from the newest solve, so its default view is
+  // always the last N solves rather than the current fixed block of N.
+  const startIndex = inPlayerBar
+    ? Math.max(
+        0,
+        solvesSafe.length -
+          colsPerRow * rowsToDisplay * (Math.max(0, maxPage) - validCurrentPage + 1)
+      )
+    : validCurrentPage * colsPerRow * rowsToDisplay;
 
   const visibleSolves = useMemo(() => {
     const take = colsPerRow * rowsToDisplay;
@@ -947,6 +955,22 @@ function TimeList({
   for (let i = 0; i < visibleSolves.length; i += colsPerRow) {
     const timesRow = visibleSolves.slice(i, i + colsPerRow);
     const averageData = calculateAverage(timesRow.map((solve) => solve.time), true);
+    // Player bar: the end cell is the ao12 ending at the row's last solve
+    // (blank until there are 12 solves); elsewhere it's the row's average.
+    const rowLastIndex = startIndex + i + timesRow.length - 1;
+    const endCellSlice = inPlayerBar
+      ? rowLastIndex >= 11
+        ? solvesSafe.slice(rowLastIndex - 11, rowLastIndex + 1)
+        : null
+      : timesRow;
+    const endCellText = endCellSlice
+      ? formatTime(
+          inPlayerBar
+            ? calculateAverage(endCellSlice.map((s) => s?.time), true).average
+            : averageData.average,
+          true
+        )
+      : "–";
     const rowNumericTimes = timesRow
       .map((solve, index) => ({
         index,
@@ -1041,14 +1065,42 @@ function TimeList({
           ))}
         <td
           className={`TimeItem current-five averageCell nonRollingAverageCell ${timeLengthClass(
-            formatTime(averageData.average, true)
+            endCellText
           )}`}
-          onClick={() => openAverageWindow(timesRow)}
+          title={inPlayerBar ? "Ao12 ending at the last solve shown" : undefined}
+          onClick={endCellSlice ? () => openAverageWindow(endCellSlice) : undefined}
         >
-          {formatTime(averageData.average, true)}
+          {endCellText}
         </td>
       </tr>
     );
+
+    // Player bar: rolling ao5 ending at each solve, in a slim row underneath.
+    if (inPlayerBar) {
+      rows.push(
+        <tr key={`ao5-${i}`} className="playerbar-ao5-row">
+          {Array.from({ length: colsPerRow }, (_, index) => {
+            const solveIndex = startIndex + i + index;
+            const slice =
+              index < timesRow.length && solveIndex >= 4
+                ? solvesSafe.slice(solveIndex - 4, solveIndex + 1)
+                : null;
+            const avg = slice ? calculateAverage(slice.map((s) => s?.time), true).average : null;
+            return (
+              <td
+                key={index}
+                className={`playerbar-ao5 ${slice ? "playerbar-ao5--clickable" : ""}`}
+                title={slice ? "Ao5 ending at this solve" : undefined}
+                onClick={slice ? () => openAverageWindow(slice) : undefined}
+              >
+                {slice ? formatTime(avg, true) : ""}
+              </td>
+            );
+          })}
+          <td className="playerbar-ao5 playerbar-ao5--label">ao12</td>
+        </tr>
+      );
+    }
   }
 
   const goToPreviousPage = () => {

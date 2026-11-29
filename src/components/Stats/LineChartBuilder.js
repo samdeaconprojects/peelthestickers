@@ -214,10 +214,19 @@ const LineChartBuilder = ({
       Math.max(2, numberOfHorizontalGuides || 4)
     );
 
-    const digits = parseFloat(niceScale.max.toString()).toFixed(precision).length + 3;
-    const yLabelRoom = digits * (FONT_SIZE * 0.62);
+    // Size the gutter from the labels LabelsYAxis actually draws ("50s",
+    // "1:05", "4.5s"), not a fixed-precision guess, so short labels don't
+    // leave a wide empty strip on the left.
+    const tickValues = niceScale.values || [];
+    const wholeSeconds = (tickValues[1] ?? 1) - (tickValues[0] ?? 0) >= 1;
+    const longestLabel = tickValues.reduce(
+      (len, v) => Math.max(len, formatAxisTimeLabel(v, wholeSeconds).length),
+      1
+    );
+    // Labels render at FONT_SIZE + 1, end-anchored FONT_SIZE * 0.7 left of the axis.
+    const yLabelRoom = longestLabel * ((FONT_SIZE + 1) * 0.58) + FONT_SIZE * 0.7;
 
-    const computedLeftPadding = Math.ceil(Math.max(FONT_SIZE * 1.9, yLabelRoom)) + 2;
+    const computedLeftPadding = Math.ceil(Math.max(FONT_SIZE * 1.9, yLabelRoom)) + 4;
     const computedRightPadding = Math.max(18, Math.ceil(FONT_SIZE * 1.4));
     const computedTopPadding = Math.max(13, Math.ceil(FONT_SIZE * 1.0));
     const computedBottomPadding = showAxisLabels

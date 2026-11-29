@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { calculateAverage, formatTime } from "../TimeList/TimeUtils";
 import { findBestStrictWindow } from "../../utils/strictAverageUtils";
 import PieChartBuilder, { getPieSliceStrokeWidth } from "./PieChartBuilder";
+import { formatEventLabel } from "./AllEventsTimeMatrix";
 import tagBadge from "../../assets/Tag.svg";
 import "./StatsSummary.css";
 
@@ -1316,6 +1317,8 @@ function TimeViewAllEventsSummary({
     ? eventBreakdownData
         .filter((entry) => Number(entry?.value) > 0)
         .sort((a, b) => Number(b?.value || 0) - Number(a?.value || 0))
+        // event codes ("333") -> names ("3x3"), same as the event matrix card
+        .map((entry) => ({ ...entry, label: formatEventLabel(entry?.label) }))
     : [];
 
   if (!view) {

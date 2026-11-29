@@ -1361,8 +1361,7 @@ td:nth-child(13) {
 }
 
 .lineChartCanvas > * {
-  width: calc(100% + 16px);
-  margin-left: -16px;
+  width: 100%;
   min-height: 0;
 }
 
@@ -2964,7 +2963,9 @@ td:nth-child(13) {
   text-align: left;
   overflow: hidden;
   isolation: isolate;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  /* legend chips are <button>s: lift them off the global button { opacity: 0.5 } */
+  opacity: 0.82;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
 }
 
 .pieChartLegendItem.is-active,
@@ -2973,6 +2974,7 @@ td:nth-child(13) {
   background: rgba(255,255,255,0.09);
   border-color: rgba(255,255,255,0.18);
   transform: translateX(2px);
+  opacity: 1;
 }
 
 .pieChartLegendBar {
@@ -2989,7 +2991,7 @@ td:nth-child(13) {
   border-radius: inherit;
   background: var(--pie-legend-accent, #2EC4B6);
   border-left: 1px solid var(--pie-legend-accent, #2EC4B6);
-  opacity: 0.65;
+  opacity: 0.72;
   transform: scaleX(1);
   transform-origin: right center;
   transition: opacity 0.18s ease;
@@ -5294,6 +5296,32 @@ input {
   background: transparent;
 }
 
+/* Today / Week / Month / All sit under a global button { opacity: 0.5 };
+   lift them so they read clearly, and the selected/hovered one to full. */
+.statsScopeControls--time button {
+  opacity: 0.85;
+}
+
+.statsScopeControls--time button:disabled {
+  opacity: 0.35;
+}
+
+.statsScopeControls--time button.is-active,
+.statsScopeControls--time button:not(:disabled):hover,
+.statsScopeControls--time button:not(:disabled):focus-visible {
+  opacity: 1;
+}
+
+/* Today / Week / Month / All: the preset the current date window matches.
+   Same fill as the active Session | Everything toggle. */
+.statsScopeControls--time button.is-active,
+.statsScopeControls--time button.is-active:not(:disabled):hover,
+.statsScopeControls--time button.is-active:not(:disabled):focus-visible {
+  color: white;
+  background: var(--stats-scope-active-accent-strong, rgba(255,255,255,0.16));
+  border-color: var(--stats-scope-active-accent-strong, rgba(255,255,255,0.16));
+}
+
 .statsScopeControls .statsScopePair button + button {
   border-top-color: rgba(255,255,255,0.06);
 }
@@ -5329,7 +5357,7 @@ input {
   gap: 2px;
   height: 38px;
   padding: 2px;
-  margin-right: 16px;
+  margin-right: 10px;
   box-sizing: border-box;
   border-radius: 10px;
   background: rgba(255,255,255,0.05);
@@ -5339,7 +5367,7 @@ input {
 .statsScopeLayoutBtn {
   appearance: none;
   flex: 1 1 0;
-  padding: 0 10px;
+  padding: 0 6px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -5347,7 +5375,7 @@ input {
   font: inherit;
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   line-height: 1;
   cursor: pointer;

@@ -5807,6 +5807,21 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     return statsViewMode === "time" && !!dateFilterStart && !!dateFilterEnd && dateFilterStart === dateFilterEnd;
   }, [dateFilterEnd, dateFilterStart, statsViewMode]);
 
+  // Which Today/Week/Month/All preset the current date window matches, so its
+  // button can show as selected (also when stepped back to an earlier week/month).
+  const activeTimeRangePreset = useMemo(() => {
+    if (statsViewMode !== "time" || !dateFilterStart || !dateFilterEnd) return null;
+    if (dateFilterStart === ALL_TIME_START_DAY) return "all";
+    if (dateFilterStart === dateFilterEnd) {
+      return dateFilterStart === getTodayLocalDayKey() ? "day" : null;
+    }
+    const week = getWeekRangeFromDayKey(dateFilterStart);
+    if (week.start === dateFilterStart && week.end === dateFilterEnd) return "week";
+    const month = getMonthRangeFromDayKey(dateFilterStart);
+    if (month.start === dateFilterStart && month.end === dateFilterEnd) return "month";
+    return null;
+  }, [dateFilterEnd, dateFilterStart, statsViewMode]);
+
   const canShiftTimeRangeNewer = useMemo(() => {
     if (!isTimeViewSingleDay) return false;
     return String(dateFilterEnd || "") < String(getTodayLocalDayKey());
@@ -8607,7 +8622,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       ...(typeof onPaletteChange === "function" ? [{ key: "color", label: "Color" }] : []),
     ];
     // Several events: the date-window view is the multi-event view.
-    const timeViewName = isMultiScope ? "Overall" : "Time";
+    const timeViewName = isMultiScope ? "Everything" : "Time";
     const viewName = view === "time" ? timeViewName : "Solves";
     const viewOptions = [
       {
@@ -9071,6 +9086,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
               <button
                 type="button"
+                className={activeTimeRangePreset === "day" ? "is-active" : undefined}
+                aria-pressed={activeTimeRangePreset === "day"}
                 onClick={() => {
                   void applyTimeRangePreset("day");
                 }}
@@ -9091,6 +9108,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           ) : (
             <button
               type="button"
+              className={activeTimeRangePreset === "day" ? "is-active" : undefined}
+              aria-pressed={activeTimeRangePreset === "day"}
               onClick={() => {
                 void applyTimeRangePreset("day");
               }}
@@ -9100,15 +9119,33 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             </button>
           )}
 
-          <button type="button" onClick={() => void applyTimeRangePreset("week")} title="Show week range">
+          <button
+            type="button"
+            className={activeTimeRangePreset === "week" ? "is-active" : undefined}
+            aria-pressed={activeTimeRangePreset === "week"}
+            onClick={() => void applyTimeRangePreset("week")}
+            title="Show week range"
+          >
             Week
           </button>
 
-          <button type="button" onClick={() => void applyTimeRangePreset("month")} title="Show month range">
+          <button
+            type="button"
+            className={activeTimeRangePreset === "month" ? "is-active" : undefined}
+            aria-pressed={activeTimeRangePreset === "month"}
+            onClick={() => void applyTimeRangePreset("month")}
+            title="Show month range"
+          >
             Month
           </button>
 
-          <button type="button" onClick={() => void applyTimeRangePreset("all")} title="Show all dates">
+          <button
+            type="button"
+            className={activeTimeRangePreset === "all" ? "is-active" : undefined}
+            aria-pressed={activeTimeRangePreset === "all"}
+            onClick={() => void applyTimeRangePreset("all")}
+            title="Show all dates"
+          >
             All
           </button>
         </>
@@ -9331,7 +9368,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         {leadContent ? <div className="statsScopeLead">{leadContent}</div> : null}
 
         <div className="statsScopeSummary">
-          {/* Leads the row: which level (Session | Overall) is in view. */}
+          {/* Leads the row: which level (Session | Everything) is in view. */}
           {view && typeof onViewChange === "function" ? (
             <div className="statsScopeLayoutToggle" role="group" aria-label="View by">
               {[
@@ -9345,8 +9382,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 },
                 {
                   value: "overall",
-                  label: "Overall",
-                  title: "Overall view: every event side by side over a window of days",
+                  label: "Everything",
+                  title: "Everything view: every event side by side over a window of days",
                 },
               ].map((option) => (
                 <button

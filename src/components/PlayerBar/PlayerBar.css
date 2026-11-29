@@ -168,7 +168,9 @@
 
 .playerbar-timer {
   display: flex;
-  justify-content: center;
+  /* left-aligned so the digits start under the event name above them,
+     whatever the time's length */
+  justify-content: flex-start;
   align-items: center;
   width: 100%;
   height: 100%;
@@ -178,7 +180,7 @@
 .player-bar .playerbar-timer .timer-display--playerbar {
   display: flex !important;
   align-items: center !important;
-  justify-content: center !important;
+  justify-content: flex-start !important;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -188,7 +190,7 @@
 .player-bar .playerbar-timer .timer-center-wrap--playerbar {
   display: flex !important;
   align-items: center !important;
-  justify-content: center !important;
+  justify-content: flex-start !important;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -207,6 +209,10 @@
   /* same font/weight as the home timer, but at this size the strokes read thin —
      thicken them so it carries the same visual weight (no layout shift) */
   -webkit-text-stroke: 1.5px currentColor;
+  text-align: left !important;
+  /* letter-spacing trails the last glyph; pull the first digit's side bearing
+     back so it lines up with the event name's first letter */
+  margin-left: -3px !important;
 }
 
 /* longer readouts (5x5+, anything over a minute) shrink to stay in-column */
@@ -341,7 +347,8 @@
 
 .playerbar-timelist .pagination-buttons {
   left: 50%;
-  top: 50%;
+  /* centre on the times row, not the times + ao5 rows */
+  top: calc(50% - 8px);
   transform: translate(-50%, -50%);
   width: calc(100% + 64px);
   display: flex;
@@ -668,6 +675,42 @@
   width: 66px;
   min-width: 66px;
   max-width: 66px;
+}
+
+/* Rolling ao5 under each time: plain small text, no chip */
+.playerbar-timelist .TimeList--nonRolling tr.playerbar-ao5-row {
+  margin-top: 3px;
+}
+
+.playerbar-timelist .TimeList--nonRolling td.playerbar-ao5 {
+  height: 14px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.playerbar-timelist .TimeList--nonRolling td.playerbar-ao5--clickable {
+  cursor: pointer;
+}
+
+.playerbar-timelist .TimeList--nonRolling td.playerbar-ao5--clickable:hover {
+  color: #fff;
+  background: rgba(80, 182, 255, 0.18);
+}
+
+.playerbar-timelist .TimeList--nonRolling td.playerbar-ao5--label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(80, 182, 255, 0.7);
 }
 
 /* make sure any global .Timer margin doesn't leak here */

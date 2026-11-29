@@ -9,7 +9,7 @@ function formatMetric(value, average = false) {
   return formatTime(numeric, average);
 }
 
-function formatEventLabel(event) {
+export function formatEventLabel(event) {
   const ev = String(event || "").trim().toUpperCase();
   const labelMap = {
     "222": "2x2",

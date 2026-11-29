@@ -48,6 +48,7 @@ function PlayerBar({
   onSelectSessionObj,
   practiceMode = false,
   liveMode = null,
+  onAverageClick,
 }) {
   const location = useLocation();
   const { pathname } = location;
@@ -230,6 +231,7 @@ function PlayerBar({
             practiceMode={false}
             sharedAverageMeta={sharedAverageMeta}
             onRefreshSharedAverage={onRefreshSharedAverage}
+            onAverageClick={onAverageClick}
           />
         </div>
       </div>
