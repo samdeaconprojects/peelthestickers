@@ -20,6 +20,9 @@ function drawnState(container) {
   );
 }
 
+// Is any cubie drawn part-way through a turn?
+const midTurn = (root) => root.querySelector('.cube3d__cubie[style*="matrix3d"]') !== null;
+
 beforeEach(() => {
   jest.useFakeTimers();
   global.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
@@ -64,4 +67,40 @@ test("live view follows moves, facelet snaps and gyro", () => {
 
   act(() => ref.current.resetToSolved());
   expect(drawnState(container)).toEqual(solvedDrawn);
+});
+
+test("a state report the queued turns already reach does not cut the turn short", () => {
+  const ref = createRef();
+  const { container } = render(<SmartCube3D ref={ref} />);
+  // MoYu reports the state right after every move.
+  act(() => {
+    ref.current.addMove("R");
+    ref.current.setFacelets(applyAlg(SOLVED, "R"));
+  });
+  act(() => {
+    jest.advanceTimersByTime(40);
+  });
+  expect(midTurn(container)).toBe(true);
+
+  // A turn landing on solved isn't cut short by resetToSolved either.
+  act(() => {
+    jest.advanceTimersByTime(1000);
+    ref.current.addMove("R'");
+    ref.current.resetToSolved();
+  });
+  act(() => {
+    jest.advanceTimersByTime(40);
+  });
+  expect(midTurn(container)).toBe(true);
+  act(() => {
+    jest.advanceTimersByTime(1000);
+  });
+  expect(midTurn(container)).toBe(false);
+
+  // A report that disagrees still snaps.
+  const ref2 = createRef();
+  const { container: c2 } = render(<SmartCube3D ref={ref2} />);
+  act(() => ref2.current.setFacelets(applyAlg(SOLVED, "U")));
+  act(() => ref.current.setFacelets(applyAlg(SOLVED, "U")));
+  expect(drawnState(container)).toEqual(drawnState(c2));
 });
