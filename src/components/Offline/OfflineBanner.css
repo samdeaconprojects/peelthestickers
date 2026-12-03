@@ -32,22 +32,13 @@
   flex-shrink: 0;
 }
 
-.offline-banner--offline .offline-banner--viewing {
-  background-color: rgba(80, 182, 255, 0.14);
-  border-bottom: 1px solid rgba(80, 182, 255, 0.32);
-}
-
-.offline-banner__dot {
+.offline-banner--offline .offline-banner__dot {
   background-color: #FB596D;
   box-shadow: 0 0 6px rgba(251, 89, 109, 0.8);
+  animation: offline-banner-pulse 1.6s ease-in-out infinite;
 }
 
-.offline-banner--pending .offline-banner--viewing {
-  background-color: rgba(80, 182, 255, 0.14);
-  border-bottom: 1px solid rgba(80, 182, 255, 0.32);
-}
-
-.offline-banner__dot {
+.offline-banner--pending .offline-banner__dot {
   background-color: #2EC4B6;
   box-shadow: 0 0 6px rgba(46, 196, 182, 0.8);
   animation: offline-banner-pulse 1.6s ease-in-out infinite;
@@ -84,4 +75,26 @@
 
 .offline-banner__action:hover {
   opacity: 0.85;
+}
+
+.offline-banner__close {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin-left: 2px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.offline-banner__close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
 }

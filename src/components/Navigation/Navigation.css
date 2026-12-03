@@ -188,6 +188,33 @@
     drop-shadow(0 0 24px rgba(246, 66, 88, 0.22));
 }
 
+/* Offline: a steady red glow that breathes, so it reads as a state rather
+   than the brief red flash of a failed save. A save flash still wins while
+   it plays. */
+.pts-status-logo.is-offline:not(.is-loading):not(.is-success):not(.is-error),
+.Navigation a:hover .pts-status-logo.is-offline:not(.is-loading):not(.is-success):not(.is-error) {
+  animation: ptsLogoOfflineGlow 2.4s ease-in-out infinite;
+}
+
+.nav-mobile-toggle.is-offline .nav-mobile-toggle__bar {
+  background-color: #FB596D;
+  box-shadow: 0 0 6px rgba(251, 89, 109, 0.7);
+}
+
+@keyframes ptsLogoOfflineGlow {
+  0%, 100% {
+    filter:
+      drop-shadow(0 0 8px rgba(251, 89, 109, 0.6))
+      drop-shadow(0 0 18px rgba(251, 89, 109, 0.32));
+  }
+
+  50% {
+    filter:
+      drop-shadow(0 0 14px rgba(251, 89, 109, 0.9))
+      drop-shadow(0 0 28px rgba(251, 89, 109, 0.5));
+  }
+}
+
 @keyframes ptsLogoPulse {
   0% {
     opacity: 0.36;

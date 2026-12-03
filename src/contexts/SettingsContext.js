@@ -239,6 +239,9 @@ export const defaultSettings = {
   wcaImportLastSyncAt: "",
 
   smartCubeProvider: "auto",
+  // Which Cube Model tag each smart cube is, keyed by its MAC / name / id
+  // (src/smart/smartCubeModelMemory.js).
+  smartCubeModels: {},
   navigationArrowStyle: "scramble",
   homePuzzleSvgView: "3d",
   showAddSolveButton: true,
@@ -256,6 +259,11 @@ export const defaultSettings = {
   statsTopBarBackground: false,
   statsHoverGrow: false,
   statsNavButtonsEnabled: false,
+  // Tag breakdown pie: label every slice (true) or only the 5 best, 5 worst
+  // and any others with room (false; the rest show on hover).
+  tagBreakdownShowAllLabels: false,
+  // Where the tag breakdown ring starts: "left" (9 o'clock) or "top" (12 o'clock).
+  tagBreakdownStart: "left",
   // What the stats page opens on: the last N solves, or the last N days.
   statsDefaultFrameKind: "index",
   statsDefaultSolveCount: 100,
@@ -302,6 +310,16 @@ function normalizePuzzleSvgStyle(rawValue, fallback = "color") {
   return PUZZLE_SVG_STYLE_OPTIONS.includes(raw) ? raw : fallback;
 }
 
+function normalizeSmartCubeModels(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, entry] of Object.entries(raw)) {
+    const model = String(entry?.model || "").trim();
+    if (key && model) out[key] = { ...entry, model };
+  }
+  return out;
+}
+
 function mergeSettings(input) {
   const safe = input && typeof input === "object" ? input : {};
   const normalizedHomeStatsSlots = normalizeHomeStatsSlots(safe.homeStatsSlots);
@@ -335,6 +353,7 @@ function mergeSettings(input) {
     ...defaultSettings,
     ...safe,
     smartCubeProvider,
+    smartCubeModels: normalizeSmartCubeModels(safe.smartCubeModels),
     cubeColors: normalizeCubeColors(safe.cubeColors),
     navigationArrowStyle,
     homePuzzleSvgView: normalizeHomePuzzleSvgView(safe.homePuzzleSvgView),
@@ -360,6 +379,8 @@ function mergeSettings(input) {
     statsTopBarBackground: safe.statsTopBarBackground === true,
     statsHoverGrow: safe.statsHoverGrow === true,
     statsNavButtonsEnabled: safe.statsNavButtonsEnabled === true,
+    tagBreakdownShowAllLabels: safe.tagBreakdownShowAllLabels === true,
+    tagBreakdownStart: safe.tagBreakdownStart === "top" ? "top" : "left",
     statsDefaultFrameKind: safe.statsDefaultFrameKind === "date" ? "date" : "index",
     statsDefaultSolveCount: clampStatsDefault(safe.statsDefaultSolveCount, 5, 10000, defaultSettings.statsDefaultSolveCount),
     statsDefaultDays: clampStatsDefault(safe.statsDefaultDays, 1, 3650, defaultSettings.statsDefaultDays),

@@ -3322,8 +3322,45 @@ td:nth-child(13) {
   left: 0;
   z-index: 2;
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+
+/* Chart toggles (All labels, Start, Show Unknown, Reset): a compact column
+   styled like the field tabs, active state in the stats profile colour. */
+.tagBreakdownChartReset .tagBreakdownToolButton,
+.tagBreakdownChartReset .pieChartResetButton {
+  width: 100%;
+  min-height: 24px;
+  height: auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.95);
+  opacity: 0.85;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+  top: 0;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  transform: none;
+}
+
+.tagBreakdownChartReset .tagBreakdownToolButton:hover,
+.tagBreakdownChartReset .tagBreakdownToolButton:focus-visible,
+.tagBreakdownChartReset .tagBreakdownToolButton.is-active,
+.tagBreakdownChartReset .pieChartResetButton:hover,
+.tagBreakdownChartReset .pieChartResetButton:focus-visible {
+  opacity: 1;
+  border-color: var(--stats-profile-accent-strong, rgba(46,196,182,0.55));
+  background: var(--stats-profile-accent-soft, rgba(46,196,182,0.18));
+  color: white;
 }
 
 .tagBreakdownSidebar {

@@ -13,6 +13,15 @@ const CALLOUT_CHART_CLEARANCE = 16;
 const CALLOUT_TEXT_VERTICAL_SPREAD = 54;
 const CALLOUT_TEXT_SIDE_PAD = 8;
 const CALLOUT_NAME_SIDE_OFFSET = 36;
+// Rough width of one character of the small callout text (7px in the tag view), used to
+// keep the name clear of it without measuring the DOM.
+const CALLOUT_SECONDARY_CHAR_WIDTH = 3.7;
+const CALLOUT_NAME_GAP = 6;
+// Half the height of a label block (two stacked lines), used to keep the whole
+// block — not just its centre row — clear of the ring.
+const CALLOUT_TEXT_HALF_HEIGHT = 12;
+// Optional labels need this many label-rows of room before they're shown.
+const CALLOUT_SPACING_FACTOR = 1.6;
 const DEFAULT_BOLD_PIE_PALETTE = [
   "#50B6FF",
   "#FB596D",
@@ -47,11 +56,17 @@ function distributeCalloutPositions(callouts) {
 
   const sorted = [...callouts].sort((a, b) => a.textY - b.textY);
   const ys = sorted.map((callout) => callout.textY);
+  // With more labels than fit at full spacing (every label shown on a crowded
+  // chart), squeeze the rows so the stack still stays inside the chart.
+  const gap =
+    ys.length > 1
+      ? Math.min(CALLOUT_MIN_GAP, (CALLOUT_BOTTOM_BOUND - CALLOUT_TOP_BOUND) / (ys.length - 1))
+      : CALLOUT_MIN_GAP;
 
   for (let pass = 0; pass < 80; pass += 1) {
     let moved = false;
     for (let index = 0; index < ys.length - 1; index += 1) {
-      const deficit = CALLOUT_MIN_GAP - (ys[index + 1] - ys[index]);
+      const deficit = gap - (ys[index + 1] - ys[index]);
       if (deficit > 0.01) {
         ys[index] -= deficit / 2;
         ys[index + 1] += deficit / 2;
@@ -63,11 +78,11 @@ function distributeCalloutPositions(callouts) {
 
   ys[ys.length - 1] = Math.min(ys[ys.length - 1], CALLOUT_BOTTOM_BOUND);
   for (let index = ys.length - 2; index >= 0; index -= 1) {
-    ys[index] = Math.min(ys[index], ys[index + 1] - CALLOUT_MIN_GAP);
+    ys[index] = Math.min(ys[index], ys[index + 1] - gap);
   }
   ys[0] = Math.max(ys[0], CALLOUT_TOP_BOUND);
   for (let index = 1; index < ys.length; index += 1) {
-    ys[index] = Math.max(ys[index], ys[index - 1] + CALLOUT_MIN_GAP);
+    ys[index] = Math.max(ys[index], ys[index - 1] + gap);
   }
 
   return sorted.map((callout, index) => ({ ...callout, textY: ys[index] }));
@@ -79,7 +94,7 @@ function resolveCalloutSideLayout(callouts, direction, chartCenter, chartRadius)
   const clearRadius = chartRadius + CALLOUT_CHART_CLEARANCE;
 
   return distributeCalloutPositions(callouts).map((callout) => {
-    const dy = Math.abs(callout.textY - chartCenter);
+    const dy = Math.max(0, Math.abs(callout.textY - chartCenter) - CALLOUT_TEXT_HALF_HEIGHT);
     const halfWidth = dy < clearRadius ? Math.sqrt(clearRadius * clearRadius - dy * dy) : 0;
     const clearX = chartCenter + direction * halfWidth;
     const leadX = chartCenter + clearRadius * callout.cosAngle;
@@ -126,6 +141,7 @@ const PieChartBuilder = ({
   sliceStrokeWidth,
   showInnerOutline,
   centerFillColor,
+  startAngleDeg,
 }) => {
   const total = data.reduce((sum, entry) => sum + entry.value, 0);
   const [hoveredSlice, setHoveredSlice] = useState(null);
@@ -133,6 +149,9 @@ const PieChartBuilder = ({
   const viewboxSize = showCallouts ? CALLOUT_VIEWBOX_SIZE : BASE_VIEWBOX_SIZE;
   const chartCenter = viewboxSize / 2;
   const chartRadius = showCallouts ? 108 : 86;
+  // Where the first slice starts, in degrees clockwise from 3 o'clock
+  // (-90 = 12 o'clock, 180 = 9 o'clock). Slices then run clockwise.
+  const angleOffset = ((Number.isFinite(startAngleDeg) ? startAngleDeg : -90) * Math.PI) / 180;
 
   const resolvedPalette =
     Array.isArray(colorPalette) && colorPalette.length > 0
@@ -192,9 +211,9 @@ const PieChartBuilder = ({
   let hoveredShape = null;
 
   const slices = sortedData.map((entry, index) => {
-    const startAngle = total > 0 ? (cumulativeValue / total) * 2 * Math.PI - Math.PI / 2 : -Math.PI / 2;
+    const startAngle = total > 0 ? (cumulativeValue / total) * 2 * Math.PI + angleOffset : angleOffset;
     cumulativeValue += entry.value;
-    const endAngle = total > 0 ? (cumulativeValue / total) * 2 * Math.PI - Math.PI / 2 : -Math.PI / 2;
+    const endAngle = total > 0 ? (cumulativeValue / total) * 2 * Math.PI + angleOffset : angleOffset;
 
     const largeArcFlag = endAngle - startAngle > Math.PI ? 1 : 0;
     const startX = chartCenter + chartRadius * Math.cos(startAngle);
@@ -299,72 +318,81 @@ const PieChartBuilder = ({
   const activeSlice = safeHoveredSlice != null ? sortedData[safeHoveredSlice] : sortedData[0] || null;
   const activePercent = activeSlice && total > 0 ? Math.round((activeSlice.value / total) * 100) : 0;
   const showCalloutSet = showCallouts && sortedData.length > 0;
-  const promotedCallouts = useMemo(() => {
-    if (!showCalloutSet) return [];
-    const withIndex = sortedData.map((entry, index) => ({ entry, index }));
-    if (!Number.isFinite(maxCallouts) || maxCallouts <= 0 || withIndex.length <= maxCallouts) {
-      return withIndex;
-    }
-
-    const limit = Math.max(1, Math.floor(maxCallouts));
-    const pinned = withIndex.filter(({ entry }) => entry?.alwaysShowCallout);
-    const visible = [...withIndex]
-      .filter(({ entry }) => !entry?.alwaysShowCallout)
-      .sort((a, b) => {
-        if (b.entry.value !== a.entry.value) return b.entry.value - a.entry.value;
-        return a.index - b.index;
-      })
-      .slice(0, Math.max(0, limit - pinned.length));
-    const combined = [...pinned, ...visible];
-
-    if (
-      promoteHoveredOverflowItem &&
-      safeHoveredSlice != null &&
-      withIndex[safeHoveredSlice]
-    ) {
-      const hoveredEntry = withIndex[safeHoveredSlice];
-      if (combined.some((item) => item.index === hoveredEntry.index)) {
-        return combined;
-      }
-      return [...combined, hoveredEntry];
-    }
-
-    return combined;
-  }, [maxCallouts, promoteHoveredOverflowItem, safeHoveredSlice, showCalloutSet, sortedData]);
-
-  const callouts = useMemo(() => {
-    if (!showCalloutSet) return [];
-
-    const baseCallouts = promotedCallouts.map(({ entry, index }) => {
-      const cumulativeBefore = sortedData
-        .slice(0, index)
-        .reduce((sum, current) => sum + current.value, 0);
-      const sliceMidValue = cumulativeBefore + entry.value / 2;
-      const midAngle = (sliceMidValue / total) * 2 * Math.PI - Math.PI / 2;
+  // Where each slice's label would like to sit, before rows are spread apart.
+  const calloutAnchors = useMemo(() => {
+    if (!showCalloutSet || total <= 0) return [];
+    let cumulative = 0;
+    return sortedData.map((entry, index) => {
+      const sliceMidValue = cumulative + entry.value / 2;
+      cumulative += entry.value;
+      const midAngle = (sliceMidValue / total) * 2 * Math.PI + angleOffset;
       const cosAngle = Math.cos(midAngle);
       const sinAngle = Math.sin(midAngle);
-      const direction = cosAngle >= 0 ? 1 : -1;
-      const outerX = chartCenter + (chartRadius + 4) * Math.cos(midAngle);
-      const outerY = chartCenter + (chartRadius + 4) * Math.sin(midAngle);
-      const percent = Math.round((entry.value / total) * 100);
-      const lines = normalizeCalloutLines(entry, percent);
-      const isActive = safeHoveredSlice == null ? index === 0 : safeHoveredSlice === index;
-      const textSpread =
-        Math.abs(sinAngle) > 0.9 ? CALLOUT_TEXT_VERTICAL_SPREAD * 0.52 : CALLOUT_TEXT_VERTICAL_SPREAD;
-
+      const outerX = chartCenter + (chartRadius + 4) * cosAngle;
+      const outerY = chartCenter + (chartRadius + 4) * sinAngle;
+      // Pull labels in a bit near the top/bottom so they don't pile against the
+      // bounds. The falloff is smooth so a label's row stays in the same order
+      // as its slice around the ring (a hard cutoff let neighbours swap rows,
+      // crossing leader lines and stranding top labels far from their slice).
+      const textSpread = CALLOUT_TEXT_VERTICAL_SPREAD * (1 - 0.48 * sinAngle * sinAngle);
       return {
         entry,
         index,
-        direction,
-        preferredDirection: direction,
+        direction: cosAngle >= 0 ? 1 : -1,
         midAngle,
         cosAngle,
         sinAngle,
         outerX,
         outerY,
         textY: outerY + sinAngle * textSpread,
-        lines,
-        isActive,
+      };
+    });
+  }, [angleOffset, chartCenter, chartRadius, showCalloutSet, sortedData, total]);
+
+  // Pinned labels always show. The rest fill in largest-first, but only where
+  // a label has a row of its own on its side of the chart, so labels spread
+  // around the ring instead of bunching up; hovering any slice shows its label.
+  const promotedCallouts = useMemo(() => {
+    if (!calloutAnchors.length) return [];
+    const unlimited = !Number.isFinite(maxCallouts) || maxCallouts <= 0;
+    const limit = unlimited ? calloutAnchors.length : Math.max(1, Math.floor(maxCallouts));
+    const chosen = calloutAnchors.filter((anchor) => anchor.entry?.alwaysShowCallout);
+    const hasRoom = (anchor) =>
+      chosen.every(
+        (other) =>
+          other.direction !== anchor.direction ||
+          Math.abs(other.textY - anchor.textY) >= CALLOUT_MIN_GAP * CALLOUT_SPACING_FACTOR
+      );
+
+    const rest = calloutAnchors
+      .filter((anchor) => !anchor.entry?.alwaysShowCallout)
+      .sort((a, b) => b.entry.value - a.entry.value || a.index - b.index);
+    for (const anchor of rest) {
+      if (chosen.length >= limit) break;
+      if (hasRoom(anchor)) chosen.push(anchor);
+    }
+
+    if (
+      promoteHoveredOverflowItem &&
+      safeHoveredSlice != null &&
+      calloutAnchors[safeHoveredSlice] &&
+      !chosen.some((anchor) => anchor.index === safeHoveredSlice)
+    ) {
+      chosen.push(calloutAnchors[safeHoveredSlice]);
+    }
+
+    return chosen;
+  }, [calloutAnchors, maxCallouts, promoteHoveredOverflowItem, safeHoveredSlice]);
+
+  const callouts = useMemo(() => {
+    if (!promotedCallouts.length) return [];
+
+    const baseCallouts = promotedCallouts.map((anchor) => {
+      const percent = Math.round((anchor.entry.value / total) * 100);
+      return {
+        ...anchor,
+        lines: normalizeCalloutLines(anchor.entry, percent),
+        isActive: safeHoveredSlice == null ? anchor.index === 0 : safeHoveredSlice === anchor.index,
       };
     });
 
@@ -383,7 +411,7 @@ const PieChartBuilder = ({
     );
 
     return [...leftCallouts, ...rightCallouts].sort((a, b) => a.index - b.index);
-  }, [chartCenter, chartRadius, promotedCallouts, safeHoveredSlice, showCalloutSet, sortedData, total]);
+  }, [chartCenter, chartRadius, promotedCallouts, safeHoveredSlice, total]);
 
   if (total === 0 || sortedData.length === 0) {
     return <p className="pieChartEmpty">No solves available</p>;
@@ -408,10 +436,17 @@ const PieChartBuilder = ({
                 resolveSliceColorIndex(callout.entry, callout.index) % resolvedPalette.length
               ];
             const textAnchor = callout.direction > 0 ? "start" : "end";
-            const nameX =
-              callout.direction > 0
-                ? callout.textX + CALLOUT_NAME_SIDE_OFFSET
-                : callout.textX - CALLOUT_NAME_SIDE_OFFSET;
+            // Clear the longer of the two small lines (e.g. "Avg 10.48") so
+            // the name never butts up against it.
+            const secondaryChars = Math.max(
+              String(callout.lines[1] || "").length,
+              String(callout.lines[2] || "").length
+            );
+            const nameOffset = Math.max(
+              CALLOUT_NAME_SIDE_OFFSET,
+              secondaryChars * CALLOUT_SECONDARY_CHAR_WIDTH + CALLOUT_NAME_GAP
+            );
+            const nameX = callout.textX + callout.direction * nameOffset;
             const nameAnchor = callout.direction > 0 ? "start" : "end";
             return (
               <g
@@ -588,6 +623,7 @@ PieChartBuilder.propTypes = {
   sortMode: PropTypes.oneOf(["value-desc", "none"]),
   showCallouts: PropTypes.bool,
   maxCallouts: PropTypes.number,
+  startAngleDeg: PropTypes.number,
   onSliceHover: PropTypes.func,
   onSliceLeave: PropTypes.func,
   highlightedKey: PropTypes.string,
@@ -611,6 +647,7 @@ PieChartBuilder.defaultProps = {
   sortMode: "value-desc",
   showCallouts: false,
   maxCallouts: null,
+  startAngleDeg: -90,
   onSliceHover: null,
   onSliceLeave: null,
   highlightedKey: null,

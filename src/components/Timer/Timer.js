@@ -1194,6 +1194,18 @@ function Timer({
       setCubeDot('connected');
       setCubeDeviceLabel(cubeClientRef.current?.label || null);
 
+      // The app offers to switch the Cube Model tag to the one this cube is.
+      try {
+        window.dispatchEvent(
+          new CustomEvent('pts:smartCubeConnected', {
+            detail: {
+              ...(cubeClientRef.current?.deviceInfo || {}),
+              label: cubeClientRef.current?.label || null,
+            },
+          })
+        );
+      } catch (_) {}
+
       cubeClientRef.current?.requestFacelets?.();
     } catch (e) {
       console.error('Smart cube connect failed:', e);

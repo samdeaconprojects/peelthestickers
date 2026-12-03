@@ -78,6 +78,10 @@ export class AutoCubeClient {
     return SMART_CUBE_BRANDS[this.brand]?.label || "Smart cube";
   }
 
+  get deviceInfo() {
+    return this.inner?.deviceInfo || (this.deviceName ? { name: this.deviceName } : null);
+  }
+
   async connect(handlers = {}) {
     if (!navigator?.bluetooth?.requestDevice) {
       throw new Error("Web Bluetooth is not available in this browser.");

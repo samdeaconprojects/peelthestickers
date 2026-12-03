@@ -55,9 +55,10 @@ function makeWavePath(x, y, width, height) {
   ].join(" ");
 }
 
-export default function PTSStatusLogo({ status }) {
+export default function PTSStatusLogo({ status, offline = false }) {
   const phase = status?.phase || "idle";
-  const label = status?.op || "PTS";
+  const label =
+    status?.op || (offline ? "Offline - solves are saving on this device" : "PTS");
   const ids = useId().replace(/:/g, "");
   const isLoading = phase === "loading";
   const isSuccess = phase === "success";
@@ -70,7 +71,7 @@ export default function PTSStatusLogo({ status }) {
 
   return (
     <span
-      className={`pts-status-logo${isLoading ? " is-loading" : ""}${isSuccess ? " is-success" : ""}${isError ? " is-error" : ""}`}
+      className={`pts-status-logo${isLoading ? " is-loading" : ""}${isSuccess ? " is-success" : ""}${isError ? " is-error" : ""}${offline ? " is-offline" : ""}`}
       title={label}
       aria-label={label}
     >

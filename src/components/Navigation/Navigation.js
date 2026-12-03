@@ -8,6 +8,7 @@ import socialIcon from '../../assets/Social.svg';
 import profileIcon from '../../assets/Profile.svg';
 import settingsIcon from '../../assets/SettingsOrange.svg';
 import PTSStatusLogo from './PTSStatusLogo';
+import useOnlineStatus from '../../hooks/useOnlineStatus';
 import { hexToRgbString } from '../../utils/colorUtils';
 
 // Paused nav-profile cube experiment. Keeping this here commented out so we can
@@ -108,6 +109,8 @@ function Navigation({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
 
+  const isOnline = useOnlineStatus();
+
   const navClassName = [
     'Navigation',
     isMobileLayout ? 'Navigation--mobile' : '',
@@ -121,7 +124,7 @@ function Navigation({
     {isMobileLayout ? (
       <button
         type="button"
-        className={`nav-mobile-toggle${drawerOpen ? ' is-open' : ''}`}
+        className={`nav-mobile-toggle${drawerOpen ? ' is-open' : ''}${!isOnline ? ' is-offline' : ''}`}
         aria-label={drawerOpen ? 'Close menu' : 'Open menu'}
         aria-expanded={drawerOpen}
         onClick={(e) => {
@@ -147,7 +150,7 @@ function Navigation({
         }}
         className={`nav-logo-link${location.pathname === '/' ? ' is-current' : ''}`}
       >
-        <PTSStatusLogo status={dbStatus} />
+        <PTSStatusLogo status={dbStatus} offline={!isOnline} />
         <NavLabel>Timer</NavLabel>
       </Link>
 

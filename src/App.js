@@ -163,6 +163,8 @@ import useOfflineQueue from "./hooks/useOfflineQueue";
 import { addOfflineSolve } from "./services/offlineQueue";
 import OfflineBanner from "./components/Offline/OfflineBanner";
 import OfflineSolvesModal from "./components/Offline/OfflineSolvesModal";
+import PracticeSaveModal from "./components/Offline/PracticeSaveModal";
+import { findSmartCubeModel, rememberSmartCubeModel } from "./smart/smartCubeModelMemory";
 
 const INITIAL_SESSIONS = {
   "222": [],
@@ -1902,6 +1904,12 @@ function App() {
   // solve while CFOP is selected): { detected, tagged }.
   const [methodPrompt, setMethodPrompt] = useState(null);
   const methodPromptTimeoutRef = useRef(null);
+  // After a smart cube connects: offer to switch the Cube Model tag to the one
+  // remembered for it, or (first time) ask which cube it is.
+  // { info, mode: "switch" | "pick", remembered, current }
+  const [cubeModelPrompt, setCubeModelPrompt] = useState(null);
+  const [cubeModelPromptChoice, setCubeModelPromptChoice] = useState("");
+  const [cubeModelPromptNew, setCubeModelPromptNew] = useState("");
   const [statsSettingsContext, setStatsSettingsContext] = useState({
     eventLabel: currentEvent || "333",
     sessionLabel: currentSession || "main",
@@ -4355,7 +4363,9 @@ function App() {
     clearPractice();
   };
 
-  const savePracticeToSession = async () => {
+  // Saves the given practice solves (all of them when none are given), then
+  // leaves practice mode - any practice solves not in the list are discarded.
+  const savePracticeToSession = async (chosenSolves) => {
     if (!isSignedIn || !user?.UserID) {
       discardPractice();
       return;
@@ -4364,7 +4374,9 @@ function App() {
     const targetSessionID = practiceSaveTargetSession || currentSession || "main";
     const ev = String(currentEvent || "").toUpperCase();
 
-    const solvesToSave = [...(practiceSolves || [])];
+    const solvesToSave = Array.isArray(chosenSolves)
+      ? [...chosenSolves]
+      : [...(practiceSolves || [])];
 
     try {
       const savedSolves = await runDb("Saving practice solves", async () => {
@@ -6946,6 +6958,54 @@ function App() {
     [applyPostSolveTagBinding, currentTags, handleCurrentTagDefaultsChange]
   );
 
+  // A smart cube connected (Timer fires pts:smartCubeConnected). Read the
+  // latest tags/settings through refs so the listener is registered once.
+  const cubeModelPromptStateRef = useRef({ currentTags, settings });
+  cubeModelPromptStateRef.current = { currentTags, settings };
+
+  useEffect(() => {
+    const onConnected = (e) => {
+      const info = e?.detail || {};
+      if (!info.mac && !info.name && !info.id) return;
+      const { currentTags: tags, settings: s } = cubeModelPromptStateRef.current;
+      const current = String(tags?.CubeModel || "").trim();
+      const remembered = findSmartCubeModel(s?.smartCubeModels, info);
+      if (remembered && remembered === current) {
+        setCubeModelPrompt(null);
+        return;
+      }
+      setCubeModelPromptChoice(current);
+      setCubeModelPromptNew("");
+      setCubeModelPrompt({
+        info,
+        mode: remembered ? "switch" : "pick",
+        remembered,
+        current,
+      });
+    };
+    window.addEventListener("pts:smartCubeConnected", onConnected);
+    return () => window.removeEventListener("pts:smartCubeConnected", onConnected);
+  }, []);
+
+  // Select `model` as the Cube Model tag and remember it for this cube.
+  const answerCubeModelPrompt = useCallback(
+    (model) => {
+      const prompt = cubeModelPrompt;
+      setCubeModelPrompt(null);
+      const value = String(model || "").trim();
+      if (!prompt || !value) return;
+      if (value !== String(currentTags?.CubeModel || "").trim()) {
+        handleCurrentTagDefaultsChange({ ...(currentTags || {}), CubeModel: value });
+      }
+      if (value !== prompt.remembered) {
+        updateSettings({
+          smartCubeModels: rememberSmartCubeModel(settings?.smartCubeModels, prompt.info, value),
+        });
+      }
+    },
+    [cubeModelPrompt, currentTags, handleCurrentTagDefaultsChange, settings?.smartCubeModels, updateSettings]
+  );
+
   const armPendingPostSolveTagChord = useCallback(
     (prefix = "", ollDigits = "") => {
       pendingPostSolveTagChordRef.current = prefix;
@@ -9197,120 +9257,21 @@ function App() {
       )}
 
       {showPracticeExit && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.55)",
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px",
-          }}
-          onMouseDown={() => setShowPracticeExit(false)}
-        >
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{
-              width: "420px",
-              maxWidth: "92vw",
-              background: "#181F23",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: "14px",
-              padding: "16px",
-              boxSizing: "border-box",
-            }}
-          >
-            <div style={{ fontSize: "16px", fontWeight: 700, marginBottom: "6px" }}>
-              Save practice solves?
-            </div>
-
-            <div style={{ fontSize: "13px", opacity: 0.85, marginBottom: "12px" }}>
-              You have <b>{practiceSolves.length}</b> practice solves. Save them to a
-              session, or discard them.
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                marginBottom: "14px",
-              }}
-            >
-              <div style={{ fontSize: "12px", opacity: 0.8, width: "70px" }}>
-                Save to
-              </div>
-
-              <select
-                value={practiceSaveTargetSession}
-                onChange={(e) => setPracticeSaveTargetSession(e.target.value)}
-                style={{
-                  flex: 1,
-                  height: "34px",
-                  borderRadius: "8px",
-                  border: "1px solid rgba(255,255,255,0.2)",
-                  background: "rgba(0,0,0,0.2)",
-                  color: "white",
-                  padding: "0 10px",
-                  outline: "none",
-                }}
-              >
-                {(sessionsList || [])
-                  .filter(
-                    (s) =>
-                      String(s.Event || "").toUpperCase() ===
-                      String(currentEvent || "").toUpperCase()
-                  )
-                  .map((s) => (
-                    <option
-                      key={`${s.SessionID}-${s.SessionName || ""}`}
-                      value={s.SessionID}
-                    >
-                      {s.SessionName || s.SessionID}
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-              <button
-                type="button"
-                onClick={discardPractice}
-                style={{
-                  height: "34px",
-                  padding: "0 12px",
-                  borderRadius: "8px",
-                  border: "1px solid rgba(255,255,255,0.18)",
-                  background: "transparent",
-                  color: "white",
-                  cursor: "pointer",
-                  opacity: 0.9,
-                }}
-              >
-                Don’t Save
-              </button>
-
-              <button
-                type="button"
-                onClick={savePracticeToSession}
-                style={{
-                  height: "34px",
-                  padding: "0 12px",
-                  borderRadius: "8px",
-                  border: "none",
-                  background: "#2EC4B6",
-                  color: "#0E171D",
-                  cursor: "pointer",
-                  fontWeight: 800,
-                }}
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        </div>
+        <PracticeSaveModal
+          solves={practiceSolves}
+          sessionOptions={(sessionsList || [])
+            .filter(
+              (s) =>
+                String(s.Event || "").toUpperCase() ===
+                String(currentEvent || "").toUpperCase()
+            )
+            .map((s) => ({ id: s.SessionID, name: s.SessionName || s.SessionID }))}
+          targetSession={practiceSaveTargetSession}
+          onTargetSessionChange={setPracticeSaveTargetSession}
+          onSave={savePracticeToSession}
+          onDiscard={discardPractice}
+          onCancel={() => setShowPracticeExit(false)}
+        />
       )}
 
       {showOfflineSolvesModal && isSignedIn && user?.UserID && (
@@ -9457,6 +9418,111 @@ function App() {
           </button>
         </div>
       )}
+
+      {cubeModelPrompt && (() => {
+        const p = cubeModelPrompt;
+        const cubeName = p.info?.name || p.info?.label || "Smart cube";
+        if (p.mode === "switch") {
+          return (
+            <div className="deleteUndoToast methodPromptToast" role="status" aria-live="polite">
+              <div className="deleteUndoToastText">
+                {cubeName} is your {p.remembered}
+                {p.current ? `, tagged ${p.current}.` : "."}
+              </div>
+              <button
+                type="button"
+                className="deleteUndoToastAction"
+                onClick={() => answerCubeModelPrompt(p.remembered)}
+                title={`Tag the next solves ${p.remembered}`}
+              >
+                Switch to {p.remembered}
+              </button>
+              <button
+                type="button"
+                className="deleteUndoToastAction"
+                onClick={() => {
+                  setCubeModelPromptChoice(p.current || p.remembered);
+                  setCubeModelPromptNew("");
+                  setCubeModelPrompt({ ...p, mode: "pick" });
+                }}
+                title={`${cubeName} isn't your ${p.remembered}: pick which cube it is`}
+              >
+                Different cube
+              </button>
+              <button
+                type="button"
+                className="deleteUndoToastDismiss"
+                onClick={() => setCubeModelPrompt(null)}
+                aria-label={p.current ? `Keep ${p.current}` : "Dismiss"}
+                title={p.current ? `Keep ${p.current}` : "Dismiss"}
+              >
+                x
+              </button>
+            </div>
+          );
+        }
+        const NEW = "__new__";
+        const options = Array.from(
+          new Set([p.current, ...cubeModelHistoryOptions].map((o) => String(o || "").trim()).filter(Boolean))
+        );
+        const choosingNew = cubeModelPromptChoice === NEW || options.length === 0;
+        const chosen = choosingNew ? cubeModelPromptNew.trim() : cubeModelPromptChoice;
+        return (
+          <form
+            className="deleteUndoToast methodPromptToast cubeModelPromptToast"
+            role="dialog"
+            aria-label="Which cube is this?"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (chosen) answerCubeModelPrompt(chosen);
+            }}
+          >
+            <div className="deleteUndoToastText">Which cube is {cubeName}?</div>
+            {options.length > 0 && (
+              <select
+                className="cubeModelPromptSelect"
+                value={choosingNew ? NEW : cubeModelPromptChoice}
+                onChange={(e) => setCubeModelPromptChoice(e.target.value)}
+                aria-label="Cube model"
+              >
+                {!cubeModelPromptChoice && <option value="">Pick a cube…</option>}
+                {options.map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+                <option value={NEW}>New cube…</option>
+              </select>
+            )}
+            {choosingNew && (
+              <input
+                type="text"
+                className="cubeModelPromptInput"
+                value={cubeModelPromptNew}
+                onChange={(e) => setCubeModelPromptNew(e.target.value)}
+                placeholder="Cube model, e.g. GAN 12 UI"
+                aria-label="New cube model"
+                autoFocus
+              />
+            )}
+            <button
+              type="submit"
+              className="deleteUndoToastAction"
+              disabled={!chosen}
+              title={chosen ? `Tag the next solves ${chosen} and remember it for ${cubeName}` : undefined}
+            >
+              Use
+            </button>
+            <button
+              type="button"
+              className="deleteUndoToastDismiss"
+              onClick={() => setCubeModelPrompt(null)}
+              aria-label="Not now"
+              title="Not now (asks again next time it connects)"
+            >
+              x
+            </button>
+          </form>
+        );
+      })()}
 
       {postSolveTagToast && (
         <div className="deleteUndoToast" role="status" aria-live="polite">

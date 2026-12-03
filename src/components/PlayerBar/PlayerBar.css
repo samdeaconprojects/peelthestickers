@@ -17,7 +17,7 @@
   padding: 8px 18px;
   box-sizing: border-box;
   transition: transform 0.4s ease-in-out;
-  /* must match .navAndPage's height transition (App.css) so the nav's bottom
+  /* must match .navAndPage's margin-bottom transition (App.css) so the nav's bottom
      icons ride up on the bar's top edge instead of being overtaken by it */
   animation: playerBarSlideUp 0.3s ease;
 }

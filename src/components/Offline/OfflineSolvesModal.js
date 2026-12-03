@@ -57,11 +57,61 @@ export default function OfflineSolvesModal({
   const [syncError, setSyncError] = useState("");
   const [progress, setProgress] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+  // "Choose solves" mode: clicking a time picks it instead of opening it,
+  // and the footer acts on just the picked ones.
+  const [selectMode, setSelectMode] = useState(false);
+  const [pickedIds, setPickedIds] = useState(() => new Set());
 
   const selectedEntry = useMemo(
     () => items.find((item) => item.localId === selectedId) || null,
     [items, selectedId]
   );
+
+  // Picks for solves that have since been added or removed fall away.
+  useEffect(() => {
+    setPickedIds((prev) => {
+      if (!prev.size) return prev;
+      const live = new Set(items.map((item) => item.localId));
+      let changed = false;
+      const next = new Set();
+      prev.forEach((id) => {
+        if (live.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [items]);
+
+  const pickedEntries = useMemo(
+    () => items.filter((item) => pickedIds.has(item.localId)),
+    [items, pickedIds]
+  );
+
+  const togglePicked = (localId) =>
+    setPickedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(localId)) next.delete(localId);
+      else next.add(localId);
+      return next;
+    });
+
+  const setEntriesPicked = (entries, picked) =>
+    setPickedIds((prev) => {
+      const next = new Set(prev);
+      entries.forEach((entry) => {
+        if (picked) next.add(entry.localId);
+        else next.delete(entry.localId);
+      });
+      return next;
+    });
+
+  const allPicked = (entries) =>
+    entries.length > 0 && entries.every((entry) => pickedIds.has(entry.localId));
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setPickedIds(new Set());
+  };
 
   // Nothing left to review - the popup has no reason to stay open.
   useEffect(() => {
@@ -74,6 +124,10 @@ export default function OfflineSolvesModal({
       if (event.key === "Escape") {
         event.stopPropagation();
         if (selectedId) setSelectedId(null);
+        else if (selectMode) {
+          setSelectMode(false);
+          setPickedIds(new Set());
+        }
         else if (!syncing) onClose?.();
         return;
       }
@@ -90,7 +144,7 @@ export default function OfflineSolvesModal({
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [selectedId, syncing, onClose]);
+  }, [selectedId, selectMode, syncing, onClose]);
 
   const eventOptions = useMemo(() => {
     const names = new Map();
@@ -259,8 +313,10 @@ export default function OfflineSolvesModal({
             <h3 className="offline-modal__title">Solves to add</h3>
             <p className="offline-modal__subtitle">
               {count} solve{count === 1 ? "" : "s"} timed on this device (offline or before you
-              signed in) and not on your profile yet. Click a time for details, or change where a
-              group goes before adding it.
+              signed in) and not on your profile yet.{" "}
+              {selectMode
+                ? "Click times to pick which ones to add or remove."
+                : "Click a time for details, change where a group goes, or choose which solves to add."}
             </p>
           </div>
           <button
@@ -292,69 +348,143 @@ export default function OfflineSolvesModal({
                     `offline-group-${g.event}-${sess.sessionID}`
                   )}
                   <div className="offline-modal__group-actions">
-                    <button
-                      type="button"
-                      className="offline-modal__btn offline-modal__btn--danger"
-                      onClick={() => removeEntries(sess.solves)}
-                      disabled={syncing}
-                    >
-                      Remove
-                    </button>
-                    <button
-                      type="button"
-                      className="offline-modal__btn"
-                      onClick={() => syncEntries(sess.solves)}
-                      disabled={syncing || !isOnline}
-                    >
-                      Add
-                    </button>
+                    {selectMode ? (
+                      <button
+                        type="button"
+                        className="offline-modal__btn"
+                        onClick={() => setEntriesPicked(sess.solves, !allPicked(sess.solves))}
+                        disabled={syncing}
+                      >
+                        {allPicked(sess.solves) ? "Deselect group" : "Select group"}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="offline-modal__btn offline-modal__btn--danger"
+                          onClick={() => removeEntries(sess.solves)}
+                          disabled={syncing}
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          className="offline-modal__btn"
+                          onClick={() => syncEntries(sess.solves)}
+                          disabled={syncing || !isOnline}
+                        >
+                          Add
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="offline-modal__times">
-                  {sess.solves.map((solve) => (
-                    <div
-                      key={solve.localId}
-                      className="TimeItem current-five offline-modal__time"
-                      onClick={() => setSelectedId(solve.localId)}
-                    >
-                      {formatTime(solve.rawTimeMs, false, solve.penalty)}
-                      <span
-                        className="delete-icon"
-                        title="Remove this solve"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!syncing) removeEntries([solve]);
+                  {sess.solves.map((solve) => {
+                    const picked = selectMode && pickedIds.has(solve.localId);
+                    return (
+                      <div
+                        key={solve.localId}
+                        className={`TimeItem current-five offline-modal__time${
+                          selectMode ? " offline-modal__time--selectable" : ""
+                        }${picked ? " offline-modal__time--picked" : ""}`}
+                        role={selectMode ? "checkbox" : undefined}
+                        aria-checked={selectMode ? picked : undefined}
+                        onClick={() => {
+                          if (syncing) return;
+                          if (selectMode) togglePicked(solve.localId);
+                          else setSelectedId(solve.localId);
                         }}
                       >
-                        x
-                      </span>
-                    </div>
-                  ))}
+                        {formatTime(solve.rawTimeMs, false, solve.penalty)}
+                        {!selectMode && (
+                          <span
+                            className="delete-icon"
+                            title="Remove this solve"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!syncing) removeEntries([solve]);
+                            }}
+                          >
+                            x
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))
           )}
         </div>
 
-        <div className="offline-modal__footer">
-          <button
-            type="button"
-            className="offline-modal__btn offline-modal__btn--danger"
-            onClick={() => removeEntries(items)}
-            disabled={syncing}
-          >
-            Remove all
-          </button>
-          <button
-            type="button"
-            className="offline-modal__btn offline-modal__btn--primary"
-            onClick={() => syncEntries(items)}
-            disabled={syncing || !isOnline}
-            title={!isOnline ? "Reconnect to add solves" : undefined}
-          >
-            {addLabel("Add all")}
-          </button>
-        </div>
+        {selectMode ? (
+          <div className="offline-modal__footer">
+            <button
+              type="button"
+              className="offline-modal__btn"
+              onClick={exitSelectMode}
+              disabled={syncing}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="offline-modal__btn"
+              onClick={() => setEntriesPicked(items, !allPicked(items))}
+              disabled={syncing}
+            >
+              {allPicked(items) ? "Select none" : "Select all"}
+            </button>
+            <span className="offline-modal__footer-spacer" />
+            <button
+              type="button"
+              className="offline-modal__btn offline-modal__btn--danger"
+              onClick={() => removeEntries(pickedEntries)}
+              disabled={syncing || !pickedEntries.length}
+            >
+              Remove selected
+            </button>
+            <button
+              type="button"
+              className="offline-modal__btn offline-modal__btn--primary"
+              onClick={() => syncEntries(pickedEntries)}
+              disabled={syncing || !isOnline || !pickedEntries.length}
+              title={!isOnline ? "Reconnect to add solves" : undefined}
+            >
+              {addLabel(`Add selected (${pickedEntries.length})`)}
+            </button>
+          </div>
+        ) : (
+          <div className="offline-modal__footer">
+            <button
+              type="button"
+              className="offline-modal__btn offline-modal__btn--danger"
+              onClick={() => removeEntries(items)}
+              disabled={syncing}
+            >
+              Remove all
+            </button>
+            <span className="offline-modal__footer-spacer" />
+            <button
+              type="button"
+              className="offline-modal__btn"
+              onClick={() => setSelectMode(true)}
+              disabled={syncing}
+            >
+              Choose solves
+            </button>
+            <button
+              type="button"
+              className="offline-modal__btn offline-modal__btn--primary"
+              onClick={() => syncEntries(items)}
+              disabled={syncing || !isOnline}
+              title={!isOnline ? "Reconnect to add solves" : undefined}
+            >
+              {addLabel("Add all")}
+            </button>
+          </div>
+        )}
       </div>
 
       {selectedEntry && (

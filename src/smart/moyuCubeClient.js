@@ -131,6 +131,16 @@ export class MoyuCubeClient {
     this._publishDebug();
   }
 
+  // Who this cube is, so the app can remember which Cube Model tag it is.
+  get deviceInfo() {
+    if (!this.device) return null;
+    return {
+      mac: this.mac || null,
+      name: this.device.name || null,
+      id: this.device.id || null,
+    };
+  }
+
   async connect({ onMove, onFacelets, onGyro, onDisconnect, onError } = {}) {
     this.handlers.onMove = onMove || null;
     this.handlers.onFacelets = onFacelets || null;

@@ -188,9 +188,49 @@
 
 .offline-modal__footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+
+.offline-modal__footer-spacer {
+  flex: 1;
+}
+
+/* Choose-solves mode: times act as checkboxes. */
+.offline-modal__time--selectable {
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.6;
+  transition: opacity 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.offline-modal__time--selectable:hover {
+  opacity: 0.85;
+}
+
+.offline-modal__time--picked {
+  opacity: 1;
+  border-color: #2EC4B6;
+  background-color: rgba(46, 196, 182, 0.16);
+}
+
+.offline-modal__time--picked::after {
+  content: "✓";
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background-color: #2EC4B6;
+  color: #0E171D;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .offline-modal__detail {

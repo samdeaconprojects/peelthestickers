@@ -26,6 +26,17 @@ export class GanCubeClient {
     this.sub = null;
   }
 
+  // Who this cube is, so the app can remember which Cube Model tag it is.
+  get deviceInfo() {
+    const c = this.conn;
+    if (!c) return null;
+    return {
+      mac: c.deviceMAC || null,
+      name: c.deviceName || c.device?.name || null,
+      id: c.device?.id || null,
+    };
+  }
+
   async connect({ onMove, onFacelets, onGyro, onDisconnect, onError } = {}) {
     this.conn = await connectGanCube();
 

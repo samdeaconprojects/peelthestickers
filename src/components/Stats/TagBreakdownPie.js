@@ -67,6 +67,10 @@ function getSolvePerfClass(ms, minMs, maxMs, mode) {
   return ratio <= 0.5 ? "faster" : "slower";
 }
 
+// Without "All labels", this many buckets at each end of the current sort
+// (best and worst) are always labelled.
+const PINNED_CALLOUTS_PER_END = 5;
+
 function formatBucketAverage(value) {
   return Number.isFinite(value) ? formatTime(value) : "DNF";
 }
@@ -354,7 +358,9 @@ function TagBreakdownPie({
   profileColor = "#2EC4B6",
   onBucketSolvesOpen,
 }) {
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
+  const showAllLabels = settings?.tagBreakdownShowAllLabels === true;
+  const startAtTop = settings?.tagBreakdownStart === "top";
   const timeColorMode = settings?.timeColorMode || "binary";
   const safeSolves = useMemo(() => (Array.isArray(solves) ? solves : []), [solves]);
   const fieldMeta = useMemo(() => getSharedTagFieldMeta(tagConfig), [tagConfig]);
@@ -531,15 +537,17 @@ function TagBreakdownPie({
         : makeRankPalette(rankedBuckets.length),
     [bucketTagColors, rankedBuckets.length, useTagColors]
   );
-  const topAverageBucketKeys = useMemo(() => {
-    const limit = Math.max(1, Math.ceil(orderedBuckets.length * 0.25));
-    return new Set(
-      [...orderedBuckets]
-        .sort(compareBucketsByAverage)
-        .slice(0, limit)
-        .map((bucket) => bucket.key)
-    );
-  }, [orderedBuckets]);
+  // The 5 best and 5 worst buckets (by the current sort) always get a label.
+  const pinnedCalloutKeys = useMemo(
+    () =>
+      new Set(
+        [
+          ...orderedBuckets.slice(0, PINNED_CALLOUTS_PER_END),
+          ...orderedBuckets.slice(-PINNED_CALLOUTS_PER_END),
+        ].map((bucket) => bucket.key)
+      ),
+    [orderedBuckets]
+  );
 
   const chartData = useMemo(
     () =>
@@ -550,9 +558,9 @@ function TagBreakdownPie({
         colorIndex: bucket.colorIndex,
         solves: bucket.solves,
         calloutLines: [bucket.label, `Avg ${formatBucketAverage(bucket.averageMs)}`, formatSolveCount(bucket.value)],
-        alwaysShowCallout: topAverageBucketKeys.has(bucket.key),
+        alwaysShowCallout: showAllLabels || pinnedCalloutKeys.has(bucket.key),
       })),
-    [orderedBuckets, topAverageBucketKeys]
+    [orderedBuckets, pinnedCalloutKeys, showAllLabels]
   );
 
   const totalCount = orderedBuckets.reduce((sum, bucket) => sum + bucket.value, 0);
@@ -587,10 +595,42 @@ function TagBreakdownPie({
   const unknownToggleButton = (
     <button
       type="button"
-      className={`tagBreakdownToolButton ${hideUnknown ? "is-active" : ""}`}
+      className={`tagBreakdownToolButton ${hideUnknown ? "" : "is-active"}`}
+      aria-pressed={!hideUnknown}
       onClick={() => setHideUnknown((prev) => !prev)}
     >
-      {hideUnknown ? "Show Unknown" : "Hide Unknown"}
+      Show Unknown
+    </button>
+  );
+
+  const labelsToggleButton = (
+    <button
+      type="button"
+      className={`tagBreakdownToolButton ${showAllLabels ? "is-active" : ""}`}
+      aria-pressed={showAllLabels}
+      title={
+        showAllLabels
+          ? "Every slice is labelled. Click to label only the 5 best, 5 worst and any others with room (hover shows the rest)."
+          : "Labels the 5 best, 5 worst and any others with room; hover shows the rest. Click to label every slice."
+      }
+      onClick={() => updateSettings({ tagBreakdownShowAllLabels: !showAllLabels })}
+    >
+      All labels
+    </button>
+  );
+
+  const startToggleButton = (
+    <button
+      type="button"
+      className="tagBreakdownToolButton"
+      title={
+        startAtTop
+          ? "The ring starts at the top center. Click to start at 9:00, so best and worst labels stack down the left."
+          : "The ring starts at 9:00. Click to start at the top center."
+      }
+      onClick={() => updateSettings({ tagBreakdownStart: startAtTop ? "left" : "top" })}
+    >
+      {startAtTop ? "Start: Center" : "Start: 9:00"}
     </button>
   );
 
@@ -629,20 +669,20 @@ function TagBreakdownPie({
         <div className="tagBreakdownBody">
           <div className="tagBreakdownChartCard">
             <div className="tagBreakdownChartStage">
-              {hasUnknownBucket || canResetHiddenBuckets ? (
-                <div className="tagBreakdownChartReset">
-                  {hasUnknownBucket ? unknownToggleButton : null}
-                  {canResetHiddenBuckets ? (
-                    <button
-                      type="button"
-                      className="statsToggleBtn barChartToggleBtn pieChartResetButton"
-                      onClick={() => setHiddenBucketKeys([])}
-                    >
-                      Reset chart
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
+              <div className="tagBreakdownChartReset">
+                {labelsToggleButton}
+                {startToggleButton}
+                {hasUnknownBucket ? unknownToggleButton : null}
+                {canResetHiddenBuckets ? (
+                  <button
+                    type="button"
+                    className="statsToggleBtn barChartToggleBtn pieChartResetButton"
+                    onClick={() => setHiddenBucketKeys([])}
+                  >
+                    Reset chart
+                  </button>
+                ) : null}
+              </div>
               <PieChartBuilder
                 width="100%"
                 height="100%"
@@ -650,9 +690,12 @@ function TagBreakdownPie({
                 colorPalette={palette}
                 showLegend={false}
                 showCallouts
-                maxCallouts={10}
+                maxCallouts={showAllLabels ? null : PINNED_CALLOUTS_PER_END * 2 + 2}
                 promoteHoveredOverflowItem
                 sortMode="none"
+                // Best and worst ends of the ring meet at the start; at 9 o'clock
+                // their labels stack down the left column instead of crowding the top.
+                startAngleDeg={startAtTop ? -90 : 180}
                 sliceStrokeWidth={getPieSliceStrokeWidth(orderedBuckets.length)}
                 showInnerOutline
                 onSliceClick={(_, entry) => {
