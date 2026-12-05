@@ -241,14 +241,13 @@ function BarChart({
       label: formatBucketAxisLabel(key),
       bars: seriesList.map((series, index) => {
         const bucket = series.buckets.find((item) => item.key === key);
+        // Side by side, each group keeps its own color (the legend's) so A and
+        // B read apart; the speed palette is for a single group only.
         return {
           id: `${series.id}-${key}`,
           seriesLabel: series.label,
           count: bucket?.count || 0,
-          color:
-            bucket?.color ||
-            legendItems[index]?.color ||
-            (index === 0 ? "#2EC4B6" : "#7c8cff"),
+          color: legendItems[index]?.color || bucket?.color || (index === 0 ? "#2EC4B6" : "#7c8cff"),
         };
       }),
     }));
@@ -325,14 +324,13 @@ function BarChart({
       }}
     >
       {showLegend && hasComparison && legendItems.length > 0 && (
-        <div className="lineChartLegend lineChartLegend--bar">
+        // Plain group-colored names ("A", "B · Gan 17"), like the percent bar's.
+        <div className="lineChartLegend lineChartLegend--bar lineChartLegend--plain">
           {legendItems.map((item) => (
-            <div key={item.id || item.label} className="lineChartLegendItem">
-              <span
-                className="lineChartLegendSwatch"
-                style={{ backgroundColor: item.color || "#2EC4B6" }}
-              />
-              <span className="lineChartLegendLabel">{item.label}</span>
+            <div key={item.id || item.label} className="lineChartLegendItem" title={item.fullLabel || item.label}>
+              <span className="lineChartLegendLabel" style={{ color: item.color || "#2EC4B6" }}>
+                {item.label}
+              </span>
             </div>
           ))}
         </div>

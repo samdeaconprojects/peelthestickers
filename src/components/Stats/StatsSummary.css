@@ -1928,3 +1928,120 @@
   line-height: 1;
   vertical-align: baseline;
 }
+
+/* A/B in one summary row: A's value on top, B's below, each in its group's
+   color; the slower of the pair is dimmed. */
+.ssCard--compare .ssCompareLead {
+  justify-content: center;
+  gap: 8px;
+}
+
+.ssCompareLeadSide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  opacity: 1;
+}
+
+button.ssCompareLeadSide {
+  cursor: pointer;
+}
+
+button.ssCompareLeadSide:hover,
+button.ssCompareLeadSide:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ssCompareLeadCount {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: clamp(1.5rem, 1.9vw, 1.8rem);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.ssCompareLeadCount .ssViewCountTotal {
+  font-size: 0.5em;
+  color: var(--ss-text);
+}
+
+/* A plain letter in the group's color (inherited from the count). */
+.ssCompareLeadLetter {
+  align-self: flex-start;
+  min-width: 14px;
+  font-size: 0.8rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0;
+  opacity: 0.9;
+}
+
+.ssCard--compare .ssCompareLeadSide .ssViewMeta {
+  padding-left: 20px;
+  font-size: 0.68rem;
+}
+
+.ssSharedMetricColumn .ssCompareValue {
+  font-size: clamp(1.4rem, 1.8vw, 1.72rem);
+  line-height: 0.96;
+  font-weight: 900;
+  opacity: 1;
+}
+
+/* Each group's worst sits under its best, smaller and fainter. */
+.ssSharedMetricColumn .ssCompareValueBlock--worst .ssCompareValue {
+  font-size: clamp(0.84rem, 0.95vw, 0.94rem);
+  font-weight: 800;
+  opacity: 0.62;
+}
+
+.ssCompareValueBlock.is-behind .ssCompareValue,
+.ssCompareMetaValue.is-behind {
+  opacity: 0.5;
+}
+
+.ssCard--viewRow .ssCompareMetricColumn .ssCompareMetricStack {
+  gap: 7px;
+  height: auto;
+}
+
+.ssCompareMetricSide {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+/* Mean / Med / SD and +2 / DNF / Sum: label, then A's value, then B's. */
+.ssCompareMetaGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-auto-rows: 1fr;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  height: 100%;
+}
+
+.ssCompareMetaGrid .ssCompareMetaValue {
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetaColumn {
+  top: 0;
+}

@@ -2150,6 +2150,298 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
   );
 });
 
+// Lower time wins; DNF loses to any time. Null when either side has nothing.
+function pickCompareWinner(aValue, bValue) {
+  const rank = (value) => {
+    if (value === "DNF") return Infinity;
+    const ms = Number(value);
+    return value == null || value === "" || !Number.isFinite(ms) ? null : ms;
+  };
+  const a = rank(aValue);
+  const b = rank(bValue);
+  if (a == null || b == null || a === b) return null;
+  return a < b ? "a" : "b";
+}
+
+function getCompareMetricValue(view, key, variant = "best") {
+  if (!view) return null;
+  return key === "single" ? view.single?.[variant] ?? null : view.metrics?.[key]?.[variant] ?? null;
+}
+
+// The shared summary grid, with wider stat columns on the right: each of their
+// rows holds A's value and B's side by side.
+function getCompareSummaryGridTemplate(metricCount) {
+  const safeMetricCount = Math.max(1, Number(metricCount) || 0);
+  return [
+    "156px",
+    ...Array.from({ length: safeMetricCount }, () => "minmax(92px, 108px)"),
+    "minmax(0, 0.5fr)",
+    "minmax(150px, 176px)",
+    "minmax(214px, 260px)",
+  ].join(" ");
+}
+
+function CompareMetricValue({ value, color, average, dim, worst = false, onClick }) {
+  return (
+    <div
+      className={`ssTileMetricValueBlock ssCompareValueBlock ${worst ? "ssCompareValueBlock--worst" : ""} ${
+        dim ? "is-behind" : ""
+      }`}
+    >
+      <StatValueButton onClick={onClick}>
+        <div className="ssTileMetricValue ssCompareValue" style={{ color }}>
+          <span>{formatStatTime(value, { average })}</span>
+        </div>
+      </StatValueButton>
+    </div>
+  );
+}
+
+function CompareMetaColumn({ rows }) {
+  return (
+    <div className="ssSharedMetricColumn ssSharedMetricColumn--meta ssCompareMetaColumn">
+      {/* One grid for the whole column (label | A | B) so A's and B's values
+          line up from row to row. */}
+      <div className="ssCompareMetaGrid">
+        {rows.map((row) => (
+          <React.Fragment key={row.label}>
+            <span className="ssSharedMetaLabel">{row.label}</span>
+            <span
+              className={`ssSharedMetaValue ssCompareMetaValue ${row.winner === "b" ? "is-behind" : ""}`}
+              style={{ color: row.colors.a }}
+            >
+              {row.a}
+            </span>
+            <span
+              className={`ssSharedMetaValue ssCompareMetaValue ${row.winner === "a" ? "is-behind" : ""}`}
+              style={{ color: row.colors.b }}
+            >
+              {row.b}
+            </span>
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CompareLeadSide({ letter, view, total, color, onOpen }) {
+  const body = (
+    <>
+      <div className="ssCompareLeadCount" style={{ color }}>
+        <span className="ssCompareLeadLetter">
+          {letter}
+        </span>
+        {formatCount(view?.solveCount)}
+        {Number(total) > Number(view?.solveCount || 0) ? (
+          <span className="ssViewCountTotal"> / {formatCount(Number(total))}</span>
+        ) : null}
+      </div>
+      <div className="ssViewMeta ssViewMeta--date">{view?.dateRange || "—"}</div>
+      {view?.indexRange ? <div className="ssViewMeta ssViewMeta--range">{view.indexRange}</div> : null}
+    </>
+  );
+  if (typeof onOpen !== "function") return <div className="ssCompareLeadSide">{body}</div>;
+  return (
+    <button
+      type="button"
+      className="ssCompareLeadSide"
+      data-interactive="summary-side"
+      title={`Open group ${letter}'s summary`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      {body}
+    </button>
+  );
+}
+
+// Stat groups A and B in one summary row: every stat shows A's value on top in
+// A's color and B's below in B's, the slower of the two dimmed.
+export const StatsSummaryCompare = React.memo(function StatsSummaryCompare({
+  a,
+  b,
+  onStatSelect,
+  onSideOpen,
+  loading = false,
+}) {
+  const viewA = useCurrentViewSummary({
+    solves: a?.solves || EMPTY_SOLVES,
+    // null hides the range (real numbers unknown); only a missing offset means 0.
+    solveIndexOffset: a?.solveIndexOffset === undefined ? 0 : a.solveIndexOffset,
+    bucketSummary: a?.bucketSummary || null,
+    bucketItems: a?.bucketItems || EMPTY_SOLVES,
+    overallStats: a?.overallStats || null,
+    overallSolves: a?.overallSolves || EMPTY_SOLVES,
+    allowOverallDerived: a?.allowOverallDerived !== false,
+  });
+  const viewB = useCurrentViewSummary({
+    solves: b?.solves || EMPTY_SOLVES,
+    // null hides the range (real numbers unknown); only a missing offset means 0.
+    solveIndexOffset: b?.solveIndexOffset === undefined ? 0 : b.solveIndexOffset,
+    bucketSummary: b?.bucketSummary || null,
+    bucketItems: b?.bucketItems || EMPTY_SOLVES,
+    overallStats: b?.overallStats || null,
+    overallSolves: b?.overallSolves || EMPTY_SOLVES,
+    allowOverallDerived: b?.allowOverallDerived !== false,
+  });
+  const colorA = a?.color || "#50B6FF";
+  const colorB = b?.color || "#7c8cff";
+  const columnSolveCount = Math.max(Number(viewA?.solveCount || 0), Number(viewB?.solveCount || 0));
+  const visibleColumns = useMemo(
+    () => getVisibleSharedMetricColumns(null, columnSolveCount || null),
+    [columnSolveCount]
+  );
+  const gridTemplateColumns = useMemo(
+    () => getCompareSummaryGridTemplate(visibleColumns.length),
+    [visibleColumns.length]
+  );
+
+  if (!viewA && !viewB) {
+    return (
+      <section className={`ssCard ssCard--view ${loading ? "is-loading" : ""}`} aria-busy={loading}>
+        <div className="statsSummaryEmpty">No solves available</div>
+      </section>
+    );
+  }
+
+  const select = (source, column, value, variant = "best") => {
+    if (typeof onStatSelect !== "function") return null;
+    return () =>
+      onStatSelect({
+        source,
+        scope: "current",
+        kind: column.key === "single" ? "single" : "window",
+        metricKey: column.key,
+        label: column.label,
+        variant,
+        value,
+      });
+  };
+  const colors = { a: colorA, b: colorB };
+  const timeRow = (label, aValue, bValue) => ({
+    label,
+    a: formatStatTime(aValue),
+    b: formatStatTime(bValue),
+    winner: pickCompareWinner(aValue, bValue),
+    colors,
+  });
+  const plainRow = (label, aText, bText) => ({ label, a: aText, b: bText, winner: null, colors });
+
+  return (
+    <section
+      className={`ssCard ssCard--view ssCard--viewRow ssCard--compare ${loading ? "is-loading" : ""}`}
+      aria-busy={loading}
+    >
+      <div className="ssViewBody">
+        <div
+          className="ssSharedSummaryGrid ssSharedSummaryGrid--current"
+          style={{ "--ss-shared-grid-columns": gridTemplateColumns }}
+        >
+          <div className="ssSharedSummaryLead ssCompareLead">
+            <CompareLeadSide
+              letter="A"
+              view={viewA}
+              total={a?.scopeSolveTotal}
+              color={colorA}
+              onOpen={onSideOpen ? () => onSideOpen("primary") : null}
+            />
+            <CompareLeadSide
+              letter="B"
+              view={viewB}
+              total={b?.scopeSolveTotal}
+              color={colorB}
+              onOpen={onSideOpen ? () => onSideOpen("compare") : null}
+            />
+          </div>
+          {visibleColumns.map((column) => {
+            const { prefix, value: number, single } = formatTileMetricParts(column.label);
+            const aValue = getCompareMetricValue(viewA, column.key);
+            const bValue = getCompareMetricValue(viewB, column.key);
+            const aWorst = getCompareMetricValue(viewA, column.key, "worst");
+            const bWorst = getCompareMetricValue(viewB, column.key, "worst");
+            const winner = pickCompareWinner(aValue, bValue);
+            return (
+              <div
+                key={column.key}
+                className={`ssSharedMetricColumn ssCompareMetricColumn${
+                  column.key === "single" ? " ssSharedMetricColumn--singleMetric" : " ssSharedMetricColumn--ao"
+                }`}
+              >
+                {single ? (
+                  <div className="ssSharedColumnTitle ssSharedColumnTitle--single">Single</div>
+                ) : (
+                  <div className="ssMetricTileHeader ssSharedMetricHeader">
+                    <span className="ssMetricTilePrefix">{prefix}</span>
+                    <span
+                      className={`ssMetricTileNumber ssSharedMetricNumber${
+                        number === "100" || number === "1000" ? " ssSharedMetricNumber--wide" : ""
+                      }`}
+                    >
+                      {number}
+                    </span>
+                  </div>
+                )}
+                <div className="ssSharedMetricStack ssCompareMetricStack">
+                  <div className="ssCompareMetricSide">
+                    <CompareMetricValue
+                      value={aValue}
+                      color={colorA}
+                      average={column.average}
+                      dim={winner === "b"}
+                      onClick={select("primary", column, aValue)}
+                    />
+                    <CompareMetricValue
+                      worst
+                      value={aWorst}
+                      color={colorA}
+                      average={column.average}
+                      onClick={select("primary", column, aWorst, "worst")}
+                    />
+                  </div>
+                  <div className="ssCompareMetricSide">
+                    <CompareMetricValue
+                      value={bValue}
+                      color={colorB}
+                      average={column.average}
+                      dim={winner === "a"}
+                      onClick={select("compare", column, bValue)}
+                    />
+                    <CompareMetricValue
+                      worst
+                      value={bWorst}
+                      color={colorB}
+                      average={column.average}
+                      onClick={select("compare", column, bWorst, "worst")}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <div className="ssSharedSummarySpacer" aria-hidden="true" />
+          <CompareMetaColumn
+            rows={[
+              timeRow("Mean", viewA?.mean, viewB?.mean),
+              timeRow("Med", viewA?.median, viewB?.median),
+              plainRow("SD", formatStatTime(viewA?.stdDev), formatStatTime(viewB?.stdDev)),
+            ]}
+          />
+          <CompareMetaColumn
+            rows={[
+              plainRow("+2 Count", formatCount(viewA?.plus2Count), formatCount(viewB?.plus2Count)),
+              plainRow("DNF Count", formatCount(viewA?.dnfCount), formatCount(viewB?.dnfCount)),
+              plainRow("Sum", formatDurationMs(viewA?.sum), formatDurationMs(viewB?.sum)),
+            ]}
+          />
+        </div>
+      </div>
+    </section>
+  );
+});
+
 export const StatsSummaryOverall = React.memo(function StatsSummaryOverall({
   solves,
   overallSolves = [],

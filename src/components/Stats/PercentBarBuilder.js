@@ -318,7 +318,23 @@ const PercentBarBuilder = ({
       total: item.total,
       solves: item.below,
     })),
-  ];
+  ].map((row, index) => {
+    // Side by side, each bar is its group's own color (the legend's), not the
+    // speed palette, and is named by its short "A" / "B" tag.
+    const groupColor = hasComparison ? legendItems[index]?.color : null;
+    if (!groupColor) return row;
+    return {
+      ...row,
+      shortLabel: legendItems[index]?.shortLabel || row.label,
+      title: legendItems[index]?.fullLabel || row.label,
+      groupColor,
+      color: groupColor,
+      fillPaint: {
+        backgroundImage: `linear-gradient(180deg, ${interpolateHexColor(groupColor, "#ffffff", 0.22)} 0%, ${groupColor} 100%)`,
+        backgroundColor: groupColor,
+      },
+    };
+  });
   const chartHeight = Math.max(96, h ? h - pad * 2 : 160);
   const primaryGradientFill = buildGradientFillBackground(seriesStyle, "#50B6FF");
   const thresholdText = thresholdDraft ?? formatThreshold(threshold);
@@ -485,8 +501,9 @@ const PercentBarBuilder = ({
                       bottom: 0,
                       width: "100%",
                       height: chartHeight,
-                      backgroundImage:
-                        buildGradientFillBackground(
+                      backgroundImage: series.groupColor
+                        ? series.fillPaint.backgroundImage
+                        : buildGradientFillBackground(
                           series.id === "primary"
                             ? seriesStyle
                             : comparisonSeries.find((item, index) => (
@@ -499,17 +516,22 @@ const PercentBarBuilder = ({
                   />
                 </div>
               </div>
+              {/* One line, so a long name can't shorten its bar next to the other. */}
               <div
+                title={series.title || series.label}
                 style={{
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "rgba(255,255,255,0.8)",
+                  fontSize: 13,
+                  fontWeight: 900,
+                  color: series.groupColor || "rgba(255,255,255,0.8)",
                   textAlign: "center",
                   maxWidth: barW + 12,
                   lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                 }}
               >
-                {series.label}
+                {series.shortLabel || series.label}
               </div>
             </div>
           ))}
@@ -619,8 +641,26 @@ const PercentBarBuilder = ({
             </div>
           ) : (
             seriesRows.map((series) => (
-              <div key={`pct-${series.id}`} style={{ whiteSpace: "nowrap" }}>
-                <span>{series.pct.toFixed(1)}%</span>
+              <div key={`pct-${series.id}`} style={{ whiteSpace: "nowrap" }} title={series.title || series.label}>
+                {series.shortLabel ? (
+                  // A plain letter in the group's color, raised to the top of the figure.
+                  <span
+                    style={{
+                      marginRight: "0.18em",
+                      fontSize: "0.4em",
+                      fontWeight: 900,
+                      lineHeight: 1,
+                      color: series.groupColor,
+                      verticalAlign: "0.95em",
+                      opacity: 0.9,
+                    }}
+                  >
+                    {series.shortLabel}
+                  </span>
+                ) : null}
+                <span style={series.groupColor ? { color: series.groupColor } : undefined}>
+                  {series.pct.toFixed(1)}%
+                </span>
                 <span style={countStyle}>{series.solves.length}/{series.total}</span>
               </div>
             ))

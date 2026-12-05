@@ -432,7 +432,15 @@ const PieChartBuilder = ({
       return {
         ...anchor,
         lines,
-        stats: splitCalloutStats(lines),
+        stats: Array.isArray(anchor.entry?.calloutSegments) && anchor.entry.calloutSegments.length
+          ? {
+              // Pre-coloured runs (e.g. "A 9.00 · B 9.50"); the joined text
+              // stands in for the lead when estimating widths.
+              lead: anchor.entry.calloutSegments.map((segment) => segment.text).join(""),
+              rest: "",
+              segments: anchor.entry.calloutSegments,
+            }
+          : splitCalloutStats(lines),
         isActive: safeHoveredSlice == null ? anchor.index === 0 : safeHoveredSlice === anchor.index,
       };
     });
@@ -578,8 +586,22 @@ const PieChartBuilder = ({
                     className="pieChartCalloutSecondary"
                     data-side={callout.direction > 0 ? "right" : "left"}
                   >
-                    <tspan className="pieChartCalloutAverage">{callout.stats.lead}</tspan>
-                    {callout.stats.rest ? ` · ${callout.stats.rest}` : null}
+                    {callout.stats.segments ? (
+                      callout.stats.segments.map((segment, segmentIndex) => (
+                        <tspan
+                          key={segmentIndex}
+                          className={segment.strong ? "pieChartCalloutAverage" : undefined}
+                          style={segment.color ? { fill: segment.color } : undefined}
+                        >
+                          {segment.text}
+                        </tspan>
+                      ))
+                    ) : (
+                      <>
+                        <tspan className="pieChartCalloutAverage">{callout.stats.lead}</tspan>
+                        {callout.stats.rest ? ` · ${callout.stats.rest}` : null}
+                      </>
+                    )}
                   </text>
                 ) : null}
                 <text

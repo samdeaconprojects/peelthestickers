@@ -13,7 +13,7 @@ import { useSettings } from "../../contexts/SettingsContext";
 import "../TimeList/TimeItem.css";
 import "./Stats.css";
 
-const CORE_FIELDS = new Set([
+export const CORE_FIELDS = new Set([
   "CubeModel",
   "CrossColor",
   "Method",
@@ -113,7 +113,7 @@ function formatBucketLabel(field, value) {
   return value;
 }
 
-function buildBucketData(solves, field) {
+export function buildBucketData(solves, field) {
   const grouped = new Map();
 
   for (const solve of Array.isArray(solves) ? solves : []) {
@@ -159,7 +159,7 @@ function buildBucketData(solves, field) {
     });
 }
 
-function groupAggregateItemsByField(items) {
+export function groupAggregateItemsByField(items) {
   const byField = new Map();
   for (const item of Array.isArray(items) ? items : []) {
     const field = String(item?.TagKey || "").trim();
@@ -180,7 +180,7 @@ function getAggregateUnknownCount(fieldItems, summary) {
 
 // Same bucket shape as buildBucketData, from per-tag stats records instead of
 // raw solves. Whatever the scope total has beyond the tagged solves is Unknown.
-function buildAggregateBucketData(fieldItems, field, summary) {
+export function buildAggregateBucketData(fieldItems, field, summary) {
   const finiteOrNull = (value) =>
     value != null && Number.isFinite(Number(value)) ? Number(value) : null;
 
@@ -234,6 +234,71 @@ function buildAggregateBucketData(fieldItems, field, summary) {
   return buckets.sort(compareBucketsByAverage);
 }
 
+// Two-group mode: one slice per tag value sized by both groups' solves, with
+// each group's own bucket kept on it (bucket.a / bucket.b) and the group with
+// the faster average marked as the winner.
+export function mergeCompareBuckets(bucketsA, bucketsB) {
+  const byKey = new Map();
+  const add = (bucket, side) => {
+    const entry = byKey.get(bucket.key) || { key: bucket.key, label: bucket.label, a: null, b: null };
+    entry[side] = bucket;
+    byKey.set(bucket.key, entry);
+  };
+  bucketsA.forEach((bucket) => add(bucket, "a"));
+  bucketsB.forEach((bucket) => add(bucket, "b"));
+
+  const min = (x, y) => (x == null ? y : y == null ? x : Math.min(x, y));
+  const max = (x, y) => (x == null ? y : y == null ? x : Math.max(x, y));
+  return Array.from(byKey.values())
+    .map(({ key, label, a, b }) => {
+      const value = (a?.value || 0) + (b?.value || 0);
+      const sumMs = (a?.sumMs || 0) + (b?.sumMs || 0);
+      const validCount = (a?.validCount || 0) + (b?.validCount || 0);
+      return {
+        key,
+        label,
+        value,
+        solves: uniqueSolves([...(a?.solves || []), ...(b?.solves || [])]),
+        sumMs,
+        validCount,
+        bestMs: min(a?.bestMs ?? null, b?.bestMs ?? null),
+        worstMs: max(a?.worstMs ?? null, b?.worstMs ?? null),
+        averageMs: validCount > 0 ? sumMs / validCount : null,
+        dnfCount: value - validCount,
+        extremesUnavailable: !!(a?.extremesUnavailable || b?.extremesUnavailable),
+        a,
+        b,
+        winner: pickCompareWinner(a, b),
+      };
+    })
+    .sort(compareBucketsByAverage);
+}
+
+// A and B can overlap (e.g. a session and one tag within it); list each solve once.
+function uniqueSolves(solves) {
+  const seen = new Set();
+  return solves.filter((solve) => {
+    const id = solve?.solveRef || solve?.SolveRef || solve?.datetime;
+    if (!id) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+// "a" / "b" for the faster average, "tie" when equal, null when only one group
+// has the tag (or neither has a finite average).
+export function pickCompareWinner(a, b) {
+  if (!a || !b) return null;
+  const aAvg = Number.isFinite(a.averageMs) ? a.averageMs : Number.POSITIVE_INFINITY;
+  const bAvg = Number.isFinite(b.averageMs) ? b.averageMs : Number.POSITIVE_INFINITY;
+  if (!Number.isFinite(aAvg) && !Number.isFinite(bAvg)) return null;
+  if (aAvg === bAvg) return "tie";
+  return aAvg < bAvg ? "a" : "b";
+}
+
+const COMPARE_LOSER_COLOR = "rgba(255,255,255,0.5)";
+
 function compareBucketsByAverage(a, b) {
   const aAvg = Number.isFinite(a.averageMs) ? a.averageMs : Number.POSITIVE_INFINITY;
   const bAvg = Number.isFinite(b.averageMs) ? b.averageMs : Number.POSITIVE_INFINITY;
@@ -281,7 +346,7 @@ function assignBucketColorIndices(buckets) {
 // Picks the field that splits the solves into the most groups, skipping fields
 // the page is already filtered on (those collapse into a single slice). Fields
 // tagged on most solves win over sparsely tagged ones.
-function pickMostPartitionedField(fields, solves, excludedFields) {
+export function pickMostPartitionedField(fields, solves, excludedFields) {
   const total = solves.length;
   let best = null;
 
@@ -381,6 +446,13 @@ function TagBreakdownPie({
   tagColors,
   profileColor = "#2EC4B6",
   onBucketSolvesOpen,
+  // Two-group mode: group B's data, plus each group's color and short name.
+  compareMode = false,
+  compareSolves = null,
+  compareAggregateItems = null,
+  compareAggregateSummary = null,
+  compareColors = null,
+  compareLabels = null,
 }) {
   const { settings, updateSettings } = useSettings();
   const showAllLabels = settings?.tagBreakdownShowAllLabels === true;
@@ -403,6 +475,42 @@ function TagBreakdownPie({
     [aggregateItems, safeSolves.length]
   );
 
+  const safeCompareSolves = useMemo(
+    () => (compareMode && Array.isArray(compareSolves) ? compareSolves : []),
+    [compareMode, compareSolves]
+  );
+  const compareAggregateByField = useMemo(
+    () =>
+      compareMode && !safeCompareSolves.length && Array.isArray(compareAggregateItems) && compareAggregateItems.length
+        ? groupAggregateItemsByField(compareAggregateItems)
+        : null,
+    [compareAggregateItems, compareMode, safeCompareSolves.length]
+  );
+  const colorA = compareColors?.a || "#2EC4B6";
+  const colorB = compareColors?.b || "#7c8cff";
+  const nameA = `A${compareLabels?.a ? ` · ${compareLabels.a}` : ""}`;
+  const nameB = `B${compareLabels?.b ? ` · ${compareLabels.b}` : ""}`;
+
+  // Buckets for one field: group A's alone, or A and B merged per tag value.
+  const buildFieldBuckets = useMemo(() => {
+    const sideBuckets = (byField, solvesList, summary, field) =>
+      byField ? buildAggregateBucketData(byField.get(field) || [], field, summary) : buildBucketData(solvesList, field);
+    return (field) => {
+      const bucketsA = sideBuckets(aggregateByField, safeSolves, aggregateSummary, field);
+      if (!compareMode) return bucketsA;
+      const bucketsB = sideBuckets(compareAggregateByField, safeCompareSolves, compareAggregateSummary, field);
+      return mergeCompareBuckets(bucketsA, bucketsB);
+    };
+  }, [
+    aggregateByField,
+    aggregateSummary,
+    compareAggregateByField,
+    compareAggregateSummary,
+    compareMode,
+    safeCompareSolves,
+    safeSolves,
+  ]);
+
   const [hideUnknown, setHideUnknown] = useState(true);
 
   // Tabs are ordered by how many buckets (slices) each field splits the solves
@@ -410,9 +518,14 @@ function TagBreakdownPie({
   const availableFields = useMemo(() => {
     const fields = fieldMeta.filter((meta) => {
       const field = String(meta?.field || "").trim();
-      const hasData = aggregateByField
-        ? aggregateByField.has(field)
-        : safeSolves.some((solve) => !!getSolveTagValue(solve, field));
+      const hasData =
+        (aggregateByField
+          ? aggregateByField.has(field)
+          : safeSolves.some((solve) => !!getSolveTagValue(solve, field))) ||
+        (compareMode &&
+          (compareAggregateByField
+            ? compareAggregateByField.has(field)
+            : safeCompareSolves.some((solve) => !!getSolveTagValue(solve, field))));
       const isCoreField = CORE_FIELDS.has(field);
       const isAlgorithmField = field.startsWith("Alg_");
       const isCustomField = field.startsWith("Custom");
@@ -427,6 +540,13 @@ function TagBreakdownPie({
 
     return fields
       .map((meta) => {
+        if (compareMode) {
+          const merged = buildFieldBuckets(meta.field);
+          return {
+            ...meta,
+            bucketCount: merged.filter((bucket) => !hideUnknown || bucket.key !== "Unknown").length,
+          };
+        }
         if (aggregateByField) {
           const fieldItems = aggregateByField.get(meta.field) || [];
           const hasUnknown = !hideUnknown && getAggregateUnknownCount(fieldItems, aggregateSummary) > 0;
@@ -440,7 +560,18 @@ function TagBreakdownPie({
         return { ...meta, bucketCount: values.size };
       })
       .sort((a, b) => b.bucketCount - a.bucketCount);
-  }, [aggregateByField, aggregateSummary, eventAlgorithmFields, fieldMeta, hideUnknown, safeSolves]);
+  }, [
+    aggregateByField,
+    aggregateSummary,
+    buildFieldBuckets,
+    compareAggregateByField,
+    compareMode,
+    eventAlgorithmFields,
+    fieldMeta,
+    hideUnknown,
+    safeCompareSolves,
+    safeSolves,
+  ]);
 
   const [activeField, setActiveField] = useState(() => availableFields[0]?.field || "CubeModel");
   const [activeBucketKey, setActiveBucketKey] = useState("");
@@ -505,8 +636,12 @@ function TagBreakdownPie({
   }, [filteredFieldsKey]);
   const suggestedField = useMemo(() => {
     if (!filteredFieldsKey) return availableFields[0]?.field || "";
-    return pickMostPartitionedField(availableFields, safeSolves, new Set(filteredFieldsKey.split("|")));
-  }, [availableFields, filteredFieldsKey, safeSolves]);
+    return pickMostPartitionedField(
+      availableFields,
+      compareMode ? [...safeSolves, ...safeCompareSolves] : safeSolves,
+      new Set(filteredFieldsKey.split("|"))
+    );
+  }, [availableFields, compareMode, filteredFieldsKey, safeCompareSolves, safeSolves]);
   useEffect(() => {
     if (userPickedField || !suggestedField) return;
     setActiveField(suggestedField);
@@ -517,13 +652,10 @@ function TagBreakdownPie({
     [activeField, availableFields]
   );
 
-  const buckets = useMemo(() => {
-    const field = activeFieldMeta?.field || "CubeModel";
-    if (aggregateByField) {
-      return buildAggregateBucketData(aggregateByField.get(field) || [], field, aggregateSummary);
-    }
-    return buildBucketData(safeSolves, field);
-  }, [activeFieldMeta?.field, aggregateByField, aggregateSummary, safeSolves]);
+  const buckets = useMemo(
+    () => buildFieldBuckets(activeFieldMeta?.field || "CubeModel"),
+    [activeFieldMeta?.field, buildFieldBuckets]
+  );
 
   const hasUnknownBucket = useMemo(
     () => buckets.some((bucket) => bucket.key === "Unknown" || bucket.label === "Unknown"),
@@ -611,6 +743,23 @@ function TagBreakdownPie({
     [orderedBuckets]
   );
 
+  // "A 9.00 · B 9.50 · 30 solves": only the faster group's average is in its color.
+  const compareSideColor = (bucket, side) =>
+    bucket.winner === side || bucket.winner === "tie"
+      ? side === "a"
+        ? colorA
+        : colorB
+      : COMPARE_LOSER_COLOR;
+  const formatSideAverage = (sideBucket) => (sideBucket ? formatBucketAverage(sideBucket.averageMs) : "—");
+  function buildCompareCalloutSegments(bucket) {
+    return [
+      { text: `A ${formatSideAverage(bucket.a)}`, color: compareSideColor(bucket, "a"), strong: true },
+      { text: " · " },
+      { text: `B ${formatSideAverage(bucket.b)}`, color: compareSideColor(bucket, "b"), strong: true },
+      { text: ` · ${formatSolveCount(bucket.value)}` },
+    ];
+  }
+
   const chartData = useMemo(
     () =>
       orderedBuckets.map((bucket) => ({
@@ -620,9 +769,11 @@ function TagBreakdownPie({
         colorIndex: bucket.colorIndex,
         solves: bucket.solves,
         calloutLines: [bucket.label, `Avg ${formatBucketAverage(bucket.averageMs)}`, formatSolveCount(bucket.value)],
+        calloutSegments: compareMode ? buildCompareCalloutSegments(bucket) : null,
         alwaysShowCallout: showAllLabels || pinnedCalloutKeys.has(bucket.key),
       })),
-    [orderedBuckets, pinnedCalloutKeys, showAllLabels]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orderedBuckets, pinnedCalloutKeys, showAllLabels, compareMode, colorA, colorB]
   );
 
   const totalCount = orderedBuckets.reduce((sum, bucket) => sum + bucket.value, 0);
@@ -651,7 +802,7 @@ function TagBreakdownPie({
     typeof onBucketSolvesOpen === "function" &&
     !!bucket &&
     bucket.value > 0 &&
-    (bucket.solves?.length > 0 || (!!aggregateByField && bucket.key !== "Unknown"));
+    (bucket.solves?.length > 0 || (!compareMode && !!aggregateByField && bucket.key !== "Unknown"));
   const openBucketSolves = (bucket) => onBucketSolvesOpen(bucket, activeFieldMeta);
 
   const unknownToggleButton = (
@@ -812,7 +963,41 @@ function TagBreakdownPie({
                         {formatSolveCount(activeBucket.value)} · {activeBucketPercent}% of visible slice
                       </div>
                     </div>
-                    {activePrimaryMetric ? (
+                    {compareMode ? (
+                      <div className="tagBreakdownFocusHero">
+                        <span className="tagBreakdownFocusHeroLabel">Faster</span>
+                        <strong
+                          className="tagBreakdownFocusHeroValue"
+                          style={{
+                            color:
+                              activeBucket.winner === "a"
+                                ? colorA
+                                : activeBucket.winner === "b"
+                                  ? colorB
+                                  : undefined,
+                          }}
+                        >
+                          {activeBucket.winner === "a"
+                            ? "A"
+                            : activeBucket.winner === "b"
+                              ? "B"
+                              : activeBucket.winner === "tie"
+                                ? "Tie"
+                                : "—"}
+                        </strong>
+                        <span className="tagBreakdownFocusHeroMeta">
+                          {(activeBucket.winner === "a" || activeBucket.winner === "b") &&
+                          Number.isFinite(activeBucket.a?.averageMs) &&
+                          Number.isFinite(activeBucket.b?.averageMs)
+                            ? `by ${formatTime(Math.abs(activeBucket.a.averageMs - activeBucket.b.averageMs))}`
+                            : activeBucket.winner === "a" || activeBucket.winner === "b"
+                              ? `${activeBucket.winner === "a" ? "B" : "A"} all DNF`
+                            : activeBucket.winner === "tie"
+                              ? "same average"
+                              : `only ${activeBucket.a ? "A" : "B"} has it`}
+                        </span>
+                      </div>
+                    ) : activePrimaryMetric ? (
                       <div className="tagBreakdownFocusHero">
                         <span className="tagBreakdownFocusHeroLabel">{activePrimaryMetric.label}</span>
                         <strong className="tagBreakdownFocusHeroValue">{activePrimaryMetric.value}</strong>
@@ -822,6 +1007,45 @@ function TagBreakdownPie({
                   </div>
                 </div>
 
+                {compareMode ? (
+                  <div className="tagBreakdownCompareSides">
+                    {["a", "b"].map((side) => {
+                      const sideBucket = activeBucket[side];
+                      const isWinner = activeBucket.winner === side || activeBucket.winner === "tie";
+                      const color = side === "a" ? colorA : colorB;
+                      return (
+                        <div
+                          key={side}
+                          className={`tagBreakdownCompareSide ${isWinner ? "is-winner" : ""} ${
+                            sideBucket ? "" : "is-empty"
+                          }`.trim()}
+                          style={isWinner ? { borderColor: color } : undefined}
+                        >
+                          <span className="tagBreakdownCompareSideName" style={{ color }} title={side === "a" ? nameA : nameB}>
+                            {side === "a" ? nameA : nameB}
+                          </span>
+                          {sideBucket ? (
+                            <span className="tagBreakdownCompareSideStats">
+                              <strong>{formatBucketAverage(sideBucket.averageMs)}</strong>
+                              <span>
+                                Best {formatBucketExtreme(sideBucket, sideBucket.bestMs)} · Worst{" "}
+                                {formatBucketExtreme(sideBucket, sideBucket.worstMs)}
+                              </span>
+                              <span>
+                                {formatSolveCount(sideBucket.value)} · {sideBucket.dnfCount}{" "}
+                                {sideBucket.dnfCount === 1 ? "DNF" : "DNFs"}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="tagBreakdownCompareSideStats">
+                              <span>No solves with this tag</span>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
                 <div className="tagBreakdownFocusStats">
                   <div className="tagBreakdownFocusStat">
                     <span className="tagBreakdownFocusStatLabel">Average</span>
@@ -846,6 +1070,7 @@ function TagBreakdownPie({
                     <strong className="tagBreakdownFocusStatValue">{activeBucket.dnfCount}</strong>
                   </div>
                 </div>
+                )}
 
                 <div className="tagBreakdownFocusActions">
                   {canOpenBucketSolves(activeBucket) ? (
@@ -963,9 +1188,17 @@ function TagBreakdownPie({
                         <span className="statsScopeTagPillText">{bucket.label}</span>
                       </span>
                       <span className="tagBreakdownLegendMain">
-                        <span className="tagBreakdownLegendStats tagBreakdownLegendStats--primary">
-                          Avg {formatBucketAverage(bucket.averageMs)} · Best {formatBucketExtreme(bucket, bucket.bestMs)}
-                        </span>
+                        {compareMode ? (
+                          <span className="tagBreakdownLegendStats tagBreakdownLegendStats--primary">
+                            <span style={{ color: compareSideColor(bucket, "a") }}>A {formatSideAverage(bucket.a)}</span>
+                            {" · "}
+                            <span style={{ color: compareSideColor(bucket, "b") }}>B {formatSideAverage(bucket.b)}</span>
+                          </span>
+                        ) : (
+                          <span className="tagBreakdownLegendStats tagBreakdownLegendStats--primary">
+                            Avg {formatBucketAverage(bucket.averageMs)} · Best {formatBucketExtreme(bucket, bucket.bestMs)}
+                          </span>
+                        )}
                         <span className="tagBreakdownLegendStats">
                           Worst {formatBucketExtreme(bucket, bucket.worstMs)}
                         </span>

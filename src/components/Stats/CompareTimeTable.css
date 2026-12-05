@@ -1,0 +1,210 @@
+/* A/B side-by-side table: A on top, B below; only the faster of each pair
+   gets its group's colored border. */
+
+.compare-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: -4px 0 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.compare-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.compare-legend-swatch {
+  width: 18px;
+  height: 11px;
+  border-radius: 3px;
+  border: 2px solid currentColor;
+  box-sizing: border-box;
+}
+
+.compare-time {
+  margin: 0;
+  padding: 3px 5px;
+  font-size: 1.02rem;
+  font-weight: 800;
+  text-align: center;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-height: 34px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  cursor: pointer;
+  opacity: 1;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  transition: transform 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.compare-time.is-winner {
+  color: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--compare-win-color, #fff) 25%, transparent);
+}
+
+.compare-time:hover,
+.compare-time:focus-visible {
+  transform: translateY(-1px);
+  color: #fff;
+}
+
+.compare-time--empty {
+  cursor: default;
+  color: rgba(255, 255, 255, 0.3);
+  border-style: dashed;
+}
+
+.compare-time--empty:hover {
+  transform: none;
+}
+
+.compare-cell {
+  gap: 3px;
+}
+
+.compare-cell .timelist-row-cell-index {
+  margin-top: 1px;
+}
+
+.compare-row-average {
+  min-width: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  text-align: center;
+}
+
+.compare-row-average .timelist-row-average-label {
+  line-height: 1;
+}
+
+.compare-avg-value {
+  display: block;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.98rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.62);
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.compare-avg-value.is-winner {
+  color: #fff;
+}
+
+/* Table mode */
+.compare-line {
+  cursor: default;
+  padding: 16px 18px;
+  align-items: center;
+}
+
+.compare-line:active {
+  transform: none;
+}
+
+.compare-line-ranks {
+  width: 46px;
+  min-width: 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-self: stretch;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.9;
+}
+
+.compare-line-times {
+  flex: 0 0 132px;
+  width: 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-line-times .compare-time {
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 1.14rem;
+}
+
+.compare-line-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-line-meta-row {
+  min-height: 42px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.compare-line-meta-row .time-items-scramble {
+  font-size: 0.88rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compare-line-side {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.compare-line-delta {
+  font-size: 0.84rem;
+  font-weight: 800;
+  white-space: nowrap;
+  min-width: 72px;
+  text-align: right;
+}
+
+.compare-line-averages {
+  display: flex;
+  gap: 10px;
+}
+
+.compare-line-average {
+  min-width: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: center;
+}
+
+@media (max-width: 780px) {
+  .compare-line {
+    flex-wrap: wrap;
+  }
+
+  .compare-line-meta {
+    display: none;
+  }
+
+  .compare-line-side {
+    margin-left: 0;
+  }
+}

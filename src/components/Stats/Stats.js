@@ -4,8 +4,10 @@ import "./Stats.css";
 
 import LineChart from "./LineChart";
 import TimeTable from "./TimeTable";
+import CompareTimeTable from "./CompareTimeTable";
 import PercentBar from "./PercentBar";
 import StatsSummary, {
+  StatsSummaryCompare,
   StatsSummaryCurrent,
   StatsSummaryOverall,
   StatsSummaryOverviewMini,
@@ -35,6 +37,7 @@ import { getEventStats } from "../../services/getEventStats";
 import { getDayBuckets } from "../../services/getDayBuckets";
 import { getWcaCompetitions } from "../../services/getWcaCompetitions";
 import { getTagStatsList } from "../../services/getTagStatsList";
+import { getTagStats } from "../../services/getTagStats";
 import { recomputeSessionStats } from "../../services/recomputeSessionStats";
 import { recomputeEventStats } from "../../services/recomputeEventStats";
 import { updateUser } from "../../services/updateUser";
@@ -57,6 +60,7 @@ import { getProfileEventScramble } from "../../utils/profileEventSolves";
 import {
   collectTagSelectionOptions,
   DEFAULT_TAG_CONFIG,
+  getAlgorithmTagDisplayValue,
   getTagColorMapForEvent,
   getTagCatalogOptionsForEvent,
   getSharedTagLabels,
@@ -2182,6 +2186,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const [selectedAverageDetail, setSelectedAverageDetail] = useState(null);
   const [expensiveStatsPrompt, setExpensiveStatsPrompt] = useState(null);
   const [tableCompareView, setTableCompareView] = useState("primary");
+  const [tagBreakdownCompareView, setTagBreakdownCompareView] = useState("primary");
   const expensiveStatsPromptResolverRef = useRef(null);
   const profileChartStyle = useMemo(() => getProfileChartStyle(user), [user]);
   const safeTagConfig = useMemo(() => normalizeTagConfig(tagConfig || DEFAULT_TAG_CONFIG), [tagConfig]);
@@ -3994,7 +3999,10 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     if (!compareEnabled && tableCompareView !== "primary") {
       setTableCompareView("primary");
     }
-  }, [compareEnabled, tableCompareView]);
+    if (!compareEnabled && tagBreakdownCompareView !== "primary") {
+      setTagBreakdownCompareView("primary");
+    }
+  }, [compareEnabled, tableCompareView, tagBreakdownCompareView]);
 
   useEffect(() => {
     if (!compareEnabled) {
@@ -4316,6 +4324,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     !!effectiveCompareDateFilterEnd;
   const tableUsesBucketRange =
     compareEnabled && tableCompareView === "compare" ? useCompareBucketBackedRange : useBucketBackedRange;
+  // "Both" pairs A and B solve by solve, which needs raw solves on both sides.
+  const tableShowsBoth = compareEnabled && tableCompareView === "both";
+  const tableBothNeedsSolves = tableShowsBoth && (useBucketBackedRange || useCompareBucketBackedRange);
   const isAllTimeBucketOverview = useBucketBackedRange &&
     statsViewMode === "standard" &&
     dateFilterStart === ALL_TIME_START_DAY &&
@@ -4426,6 +4437,92 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       useBucketBackedRange,
     ]
   );
+
+  // Stat group B loads only its newest page of solves, so its whole-scope count
+  // comes from the cached stats: the session's record, or the tag's own record
+  // when B is a single tag paged from the tag index.
+  const compareTagStatsKey =
+    compareEnabled && canPageCompareTagScope && user?.UserID ? compareIndexedTagScopeKey : "";
+  const [compareTagStats, setCompareTagStats] = useState({ key: "", item: null });
+  useEffect(() => {
+    if (!compareTagStatsKey || !compareIndexedTagScope) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const item = await getTagStats(user.UserID, {
+          event: compareIndexedTagScope.event,
+          sessionID: compareIndexedTagScope.sessionID,
+          tagKey: compareIndexedTagScope.tagKey,
+          tagValue: compareIndexedTagScope.tagValue,
+        });
+        if (!cancelled) setCompareTagStats({ key: compareTagStatsKey, item: item || null });
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Failed to load compare tag stats:", error);
+        setCompareTagStats({ key: compareTagStatsKey, item: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareTagStatsKey, aggregateRefreshNonce]);
+  const compareHasTagFilter = compareActiveTagEntries.length > 0;
+  const compareScopeStats = useMemo(() => {
+    if (!compareEnabled || useCompareBucketBackedRange || hasActiveCompareDateFilter) return null;
+    if (compareHasTagFilter) {
+      return compareTagStatsKey && compareTagStats.key === compareTagStatsKey ? compareTagStats.item : null;
+    }
+    return getSessionStatsFromSessionsList(sessionsList, compareEvent, compareSessionId);
+  }, [
+    compareEnabled,
+    compareEvent,
+    compareHasTagFilter,
+    compareSessionId,
+    compareTagStats,
+    compareTagStatsKey,
+    hasActiveCompareDateFilter,
+    sessionsList,
+    useCompareBucketBackedRange,
+  ]);
+  // B's whole-scope solve count, or null when it isn't known.
+  const compareScopeSolveTotal = useMemo(() => {
+    const loaded = compareFilteredRawSolves.length;
+    if (!compareSessionCursor) return loaded;
+    const total = Number(compareScopeStats?.SolveCountTotal);
+    return Number.isFinite(total) && total >= loaded ? total : null;
+  }, [compareFilteredRawSolves.length, compareScopeStats, compareSessionCursor]);
+  // B's stats for the overall/overview cards: the cached record whenever only a
+  // page is loaded, since the loaded solves would undercount the scope.
+  const compareOverallStats = useCompareBucketBackedRange
+    ? activeCompareBucketSummary
+    : compareSessionCursor && compareScopeSolveTotal != null
+      ? compareScopeStats
+      : null;
+  // Real solve numbers for B, by the same rules as A (see solveIndexOffset.js):
+  // B's fullIndex counts from the oldest loaded solve, so the offset is the
+  // older solves not loaded yet. A date range numbers its own solves only, so
+  // it hides the range rather than show "1-100".
+  const compareSolveIndexOffset = useMemo(() => {
+    if (!compareEnabled) return null;
+    if (hasActiveCompareDateFilter && !useCompareBucketBackedRange) return null;
+    return computeSolveIndexOffset({
+      hasActiveTagFilter: compareHasTagFilter,
+      statsViewMode: "standard",
+      useBucketBackedRange: useCompareBucketBackedRange,
+      overallStats: compareScopeSolveTotal != null ? { SolveCountTotal: compareScopeSolveTotal } : null,
+      loadedCount: compareFilteredRawSolves.length,
+      isAllLoaded: !compareSessionCursor,
+    });
+  }, [
+    compareEnabled,
+    compareFilteredRawSolves.length,
+    compareHasTagFilter,
+    compareScopeSolveTotal,
+    compareSessionCursor,
+    hasActiveCompareDateFilter,
+    useCompareBucketBackedRange,
+  ]);
 
   // Real solve numbers for the time table. Only the primary standard view has
   // fullIndex values that line up with the cached total; everywhere else the
@@ -6597,6 +6694,34 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     () => (useBucketBackedRange && tagBreakdownAggregateItems ? [] : visiblePageFilteredRawSolves),
     [tagBreakdownAggregateItems, useBucketBackedRange, visiblePageFilteredRawSolves]
   );
+  // Stat group B's tag breakdown: its day buckets carry per-tag totals when the
+  // range is bucket-backed, otherwise its loaded raw solves.
+  const compareTagBreakdownAggregateItems =
+    compareEnabled && useCompareBucketBackedRange && Array.isArray(activeCompareBucketSummary?.TagSummaries)
+      ? activeCompareBucketSummary.TagSummaries
+      : null;
+  const compareTagBreakdownSolves = useMemo(
+    () =>
+      !compareEnabled
+        ? []
+        : useCompareBucketBackedRange && compareTagBreakdownAggregateItems
+          ? []
+          : compareVisiblePageFilteredRawSolves,
+    [compareEnabled, compareTagBreakdownAggregateItems, compareVisiblePageFilteredRawSolves, useCompareBucketBackedRange]
+  );
+  const compareTagBreakdownTagColors = useMemo(
+    () => getTagColorMapForEvent(tagColorCatalog, compareEvent === ALL_EVENTS ? "" : compareEvent),
+    [compareEvent, tagColorCatalog]
+  );
+  const compareTagFilterFields = useMemo(
+    () => compareActiveTagEntries.map(([field]) => field),
+    [compareActiveTagEntries]
+  );
+  const bothTagFilterFields = useMemo(
+    () => Array.from(new Set([...activeTagFilterFields, ...compareTagFilterFields])),
+    [activeTagFilterFields, compareTagFilterFields]
+  );
+
   // Smart-cube step splits read the loaded solves (every smart-cube solve keeps its own splits).
   const stepSplitsSolves = useMemo(
     () =>
@@ -6639,21 +6764,68 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     return summarizeTagSelection(compareTagSelection, safeTagConfig);
   }, [compareSelection, compareTagSelection, safeTagConfig]);
 
+  // Short names for the A/B table toggles: only what tells the two groups
+  // apart (event, session, tag values), e.g. "Moyu V10" vs "Aolong v6".
+  const tableGroupNames = useMemo(() => {
+    if (!compareEnabled) return { primary: "", compare: "" };
+    const tagText = (entries) =>
+      entries
+        .map(([field, value]) =>
+          field.startsWith("Alg_") || field.startsWith("Parity_")
+            ? getAlgorithmTagDisplayValue(field, value) || value
+            : value
+        )
+        .join(" · ");
+    const a = {
+      event: eventSelectLabel,
+      session: selectedSessionDisplay,
+      tags: tagText(activeTagEntries),
+    };
+    const b = {
+      event: compareEventLabel || eventSelectLabel,
+      session: compareSessionDisplay,
+      tags: tagText(compareActiveTagEntries),
+    };
+    const build = (side) => {
+      const parts = [];
+      if (a.event !== b.event) parts.push(side.event);
+      if (a.session !== b.session) parts.push(side.session);
+      if (a.tags !== b.tags) parts.push(side.tags || "All tags");
+      return parts.join(" · ");
+    };
+    return { primary: build(a), compare: build(b) };
+  }, [
+    activeTagEntries,
+    compareActiveTagEntries,
+    compareEnabled,
+    compareEventLabel,
+    compareSessionDisplay,
+    eventSelectLabel,
+    selectedSessionDisplay,
+  ]);
+
+  // Chart legends name the groups "A" and "B", plus whatever tells them apart
+  // ("A · Moyu V10"); the full scope stays available as a tooltip.
   const compareLegendItems = useMemo(() => {
     if (!compareEnabled) return [];
     return [
       {
         id: "primary",
-        label: `${eventSelectLabel} · ${selectedSessionDisplay}${selectedTagLabel ? ` · ${selectedTagLabel}` : ""}`,
+        shortLabel: "A",
+        label: tableGroupNames.primary ? `A · ${tableGroupNames.primary}` : "A",
+        fullLabel: `${eventSelectLabel} · ${selectedSessionDisplay}${selectedTagLabel ? ` · ${selectedTagLabel}` : ""}`,
         color: resolveSeriesColor(primaryCompareStyle, 0.5, profileChartStyle?.primary || "#2EC4B6"),
       },
       {
         id: "compare",
-        label: `${compareEventLabel} · ${compareSessionDisplay}${compareTagLabel ? ` · ${compareTagLabel}` : ""}`,
+        shortLabel: "B",
+        label: tableGroupNames.compare ? `B · ${tableGroupNames.compare}` : "B",
+        fullLabel: `${compareEventLabel} · ${compareSessionDisplay}${compareTagLabel ? ` · ${compareTagLabel}` : ""}`,
         color: resolveSeriesColor(compareStyle, 0.5, "#7c8cff"),
       },
     ];
   }, [
+    tableGroupNames,
     compareEnabled,
     compareEventLabel,
     compareSessionDisplay,
@@ -6672,6 +6844,44 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     profileChartStyle?.primary || "#2EC4B6"
   );
   const compareAccentColor = resolveSeriesColor(compareStyle, 0.5, "#7c8cff");
+
+  // A / A + B / B switch for a card, with each group's color and short name.
+  const renderGroupViewToggle = (view, setView, noun) => (
+    <div
+      className="lineChartControls statsGroupViewToggle"
+      style={{ "--group-a-color": primaryAccentColor, "--group-b-color": compareAccentColor }}
+    >
+      <button
+        type="button"
+        className={`statsToggleBtn statsGroupViewBtn statsGroupViewBtn--a ${view === "primary" ? "is-active" : ""}`}
+        onClick={() => setView("primary")}
+        title={tableGroupNames.primary ? `A ${noun} · ${tableGroupNames.primary}` : undefined}
+      >
+        <span className="statsGroupViewBtnText">A {noun}</span>
+        {tableGroupNames.primary ? (
+          <span className="statsTableGroupName">{tableGroupNames.primary}</span>
+        ) : null}
+      </button>
+      <button
+        type="button"
+        className={`statsToggleBtn statsGroupViewBtn statsGroupViewBtn--both ${view === "both" ? "is-active" : ""}`}
+        onClick={() => setView("both")}
+      >
+        <span className="statsGroupViewBtnText">A + B</span>
+      </button>
+      <button
+        type="button"
+        className={`statsToggleBtn statsGroupViewBtn statsGroupViewBtn--b ${view === "compare" ? "is-active" : ""}`}
+        onClick={() => setView("compare")}
+        title={tableGroupNames.compare ? `B ${noun} · ${tableGroupNames.compare}` : undefined}
+      >
+        <span className="statsGroupViewBtnText">B {noun}</span>
+        {tableGroupNames.compare ? (
+          <span className="statsTableGroupName">{tableGroupNames.compare}</span>
+        ) : null}
+      </button>
+    </div>
+  );
 
   // Summary value colors: a tag color (or each stat group's color) replaces the
   // default green/red, and in two-group mode each group is compared to the other.
@@ -6699,7 +6909,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const compareSummaryRival = useMemo(
     () => ({
       solves: compareVisiblePageFilteredRawSolves,
-      overallStats: useCompareBucketBackedRange ? activeCompareBucketSummary : null,
+      solveIndexOffset: compareSolveIndexOffset,
+      overallStats: compareOverallStats,
       overallSolves: compareFilteredRawSolves,
       bucketSummary: useCompareBucketBackedRange ? activeCompareBucketSummary : null,
       bucketItems: useCompareBucketBackedRange ? activeCompareBucketItems : [],
@@ -6708,6 +6919,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       activeCompareBucketItems,
       activeCompareBucketSummary,
       compareFilteredRawSolves,
+      compareOverallStats,
+      compareSolveIndexOffset,
       compareVisiblePageFilteredRawSolves,
       useCompareBucketBackedRange,
     ]
@@ -6857,7 +7070,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     const compareSummaryRender = {
       solves: serializeSharedSolves(compareVisiblePageFilteredRawSolves, 500),
       overallSolves: serializeSharedSolves(compareFilteredRawSolves, 1000),
-      overallStats: null,
+      overallStats: compareOverallStats,
       bucketSummary: useCompareBucketBackedRange ? activeCompareBucketSummary : null,
       bucketItems: useCompareBucketBackedRange ? activeCompareBucketItems : [],
       allEventsBreakdown: null,
@@ -6866,6 +7079,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       selectedSession: compareSessionDisplay,
       selectedTagLabel: compareSelectedTagSummaryLabel,
       loadedSolveCount: compareFilteredRawSolves.length,
+      solveIndexOffset: compareSolveIndexOffset,
       showCurrentMetrics: currentPage === 0,
       viewMode: "standard",
       selectedDay: "",
@@ -7212,6 +7426,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     return cards;
   }, [
     cardTitleEventLabel,
+    compareOverallStats,
+    compareSolveIndexOffset,
     cardTitleSessionLabel,
     allLoadedFilteredRawSolves,
     barChartSolves,
@@ -7395,6 +7611,14 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       tagFilterSelection,
       user?.UserID,
     ]
+  );
+  // Group B's slices only open when they carry their own solves; loading a
+  // slice through the tag index is scoped to group A.
+  const openCompareTagBucketSolves = useCallback(
+    (bucket, fieldMeta) => {
+      if (Array.isArray(bucket?.solves) && bucket.solves.length) openTagBucketSolves(bucket, fieldMeta);
+    },
+    [openTagBucketSolves]
   );
 
   const closeTagBucketSolves = useCallback(() => {
@@ -7922,14 +8146,15 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       if (card.key === "summary-compare-secondary-current") {
         return (
                       <StatsSummaryCurrent
-                        scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
+                        scopeSolveTotal={compareScopeSolveTotal}
                         solves={compareVisiblePageFilteredRawSolves}
-                        overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
+                        overallStats={compareOverallStats}
                         bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
                         bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : []}
                         allEventsBreakdown={null}
                         mode="session"
                         loadedSolveCount={compareFilteredRawSolves.length}
+                        solveIndexOffset={compareSolveIndexOffset}
             showCurrentMetrics={currentPage === 0}
             viewMode="standard"
             summaryLayout={summaryLayout}
@@ -7945,7 +8170,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                       <StatsSummaryOverall
                         solves={compareVisiblePageFilteredRawSolves}
                         overallSolves={compareFilteredRawSolves}
-                        overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
+                        overallStats={compareOverallStats}
                         allowOverallDerived={true}
                         mode="session"
             selectedEvent={compareEventLabel}
@@ -7953,6 +8178,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             selectedTagLabel={compareSelectedTagSummaryLabel}
             selectedTagPills={compareSelectedTagPills}
             loadedSolveCount={compareFilteredRawSolves.length}
+            solveIndexOffset={compareSolveIndexOffset}
             onStatSelect={null}
             profileColor={compareStyle?.primary || "#7c8cff"}
             loading={compareSummaryLoading}
@@ -8073,6 +8299,28 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       }
 
       if (card.key === "table") {
+        if (tableShowsBoth) {
+          if (tableBothNeedsSolves) {
+            return (
+              <div className="statsSummaryEmpty">
+                Pick a solve-level range for both A and B to compare them side by side.
+              </div>
+            );
+          }
+          return (
+            <CompareTimeTable
+              solvesA={chartVisibleSolves}
+              solvesB={compareVisiblePageFilteredRawSolves}
+              styleA={primaryCompareStyle}
+              styleB={compareStyle}
+              labelA={tableGroupNames.primary}
+              labelB={tableGroupNames.compare}
+              solveIndexOffsetA={tableSolveIndexOffset}
+              solveIndexOffsetB={compareSolveIndexOffset}
+              onSolveOpen={openSolveDetail}
+            />
+          );
+        }
         if (tableUsesBucketRange) {
           return (
             <BucketTable
@@ -8108,7 +8356,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             currentSession={compareEnabled && tableCompareView === "compare" ? compareSessionId : sessionId}
             eventKey={compareEnabled && tableCompareView === "compare" ? compareEvent : statsEvent}
             practiceMode={false}
-            solveIndexOffset={compareEnabled && tableCompareView === "compare" ? null : tableSolveIndexOffset}
+            solveIndexOffset={compareEnabled && tableCompareView === "compare" ? compareSolveIndexOffset : tableSolveIndexOffset}
             {...bulkTagEditorProps}
           />
         );
@@ -8117,6 +8365,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       return null;
     },
     [
+      compareOverallStats,
+      compareScopeSolveTotal,
+      compareSolveIndexOffset,
       addPost,
       bulkTagEditorProps,
       wcaCompetitions,
@@ -8167,6 +8418,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       useBucketBackedRange,
       useCompareBucketBackedRange,
       tableUsesBucketRange,
+      tableShowsBoth,
+      tableBothNeedsSolves,
+      tableGroupNames,
       selectedSessionDisplay,
       selectedTagLabel,
       selectedTimeDay,
@@ -8322,6 +8576,12 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     exportBusy,
     onExportModalOpenHandled,
   ]);
+
+  const summaryCompareCardId = (side) =>
+    cardDefinitions.find(
+      (item) =>
+        item.key === (side === "compare" ? "summary-compare-secondary-current" : "summary-compare-primary-current")
+    )?.id;
 
   const bindCardFocus = (cardId) => ({
     role: "button",
@@ -9589,7 +9849,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     hasDateFilter: hasActiveCompareDateFilter,
     page: linkStatsControls ? currentPage : compareCurrentPage,
     showAll: linkStatsControls ? showAllActive : compareShowAllActive,
-    total: compareSessionCursor ? null : compareFilteredRawSolves.length,
+    total: compareScopeSolveTotal,
   });
 
   // One-click hop between the timer's event and every event, keeping the range.
@@ -9870,7 +10130,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           {showCompareOverviewMini ? (
             <StatsSummaryOverviewMini
               overallSolves={compareFilteredRawSolves}
-              overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
+              overallStats={compareOverallStats}
               profileColor={compareStyle?.primary || "#7c8cff"}
               active={effectiveCompareShowAllActive || isCompareAllTimeBucketOverview}
               disabled={
@@ -10204,7 +10464,32 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 )
               )
             ) : (
-              <div className="statsSummaryRows is-compare">
+              summaryLayout === "row" && !layoutAllEvents ? (
+              <div
+                className={`statsSummaryPanel statsCardShell ${
+                  primarySummaryLoading || compareSummaryLoading ? "is-loading" : ""
+                }`}
+                aria-busy={primarySummaryLoading || compareSummaryLoading}
+                {...bindCardFocus(summaryCompareCardId("primary"))}
+              >
+                <StatsSummaryCompare
+                  a={{
+                    ...primarySummaryRival,
+                    scopeSolveTotal: overallCount,
+                    color: primaryAccentColor,
+                  }}
+                  b={{
+                    ...compareSummaryRival,
+                    scopeSolveTotal: compareScopeSolveTotal,
+                    color: compareAccentColor,
+                  }}
+                  onStatSelect={handleSummaryStatSelect}
+                  onSideOpen={(side) => openCardFocus(summaryCompareCardId(side))}
+                  loading={primarySummaryLoading || compareSummaryLoading}
+                />
+              </div>
+              ) : (
+              <div className="statsSummaryRows is-compare statsSummaryCombined">
                 <div className="statsSummaryRow">
                   <div
                     className="statsSummaryRowLabel"
@@ -10320,60 +10605,22 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     >
                       B
                     </div>
-                    <div className={`statsSummaryRowPanels ${summaryLayout === "row" ? "statsSummaryRowPanels--single" : ""}`}>
-                      {summaryLayout === "row" ? (
-                        <div
-                          className={`statsSummaryPanel statsCardShell ${compareSummaryLoading ? "is-loading" : ""}`}
-                          aria-busy={compareSummaryLoading}
-                          {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-secondary-current")?.id)}
-                        >
-                          <StatsSummary
-                          scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
-                          hideOverall
-                          solves={compareVisiblePageFilteredRawSolves}
-                          overallSolves={compareFilteredRawSolves}
-                          overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
-                          overviewOnly={isCompareAllTimeBucketOverview}
-                          bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
-                          bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : []}
-                          allEventsBreakdown={null}
-                          eventBreakdownData={[]}
-                          allowOverallDerived={true}
-                          mode="session"
-                          loadedSolveCount={compareFilteredRawSolves.length}
-                          showCurrentMetrics={currentPage === 0}
-                          viewMode="standard"
-                          summaryLayout={summaryLayout}
-                          selectedDay=""
-                          selectedEvent={compareEventLabel}
-                          selectedSession={compareSessionDisplay}
-                          selectedTagLabel={compareSelectedTagSummaryLabel}
-                          selectedTagPills={compareSelectedTagPills}
-                          summarySource="compare"
-                          toneColor={compareAccentColor}
-                          rival={primarySummaryRival}
-                          onStatSelect={handleSummaryStatSelect}
-                          profileColor={compareStyle?.primary || "#7c8cff"}
-                          loading={compareSummaryLoading}
-                          showWorstOverview={effectiveCompareShowAllActive}
-                        />
-                        </div>
-                      ) : (
-                        <>
+                    <div className="statsSummaryRowPanels">
                         <div
                           className={`statsSummaryPanel statsCardShell ${compareSummaryLoading ? "is-loading" : ""}`}
                           aria-busy={compareSummaryLoading}
                           {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-secondary-current")?.id)}
                         >
                           <StatsSummaryCurrent
-                            scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
+                            scopeSolveTotal={compareScopeSolveTotal}
                             solves={compareVisiblePageFilteredRawSolves}
-                            overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
+                            overallStats={compareOverallStats}
                             bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
                             bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : []}
                             allEventsBreakdown={null}
                             mode="session"
                             loadedSolveCount={compareFilteredRawSolves.length}
+                            solveIndexOffset={compareSolveIndexOffset}
                             showCurrentMetrics={currentPage === 0}
                             viewMode="standard"
                             summaryLayout={summaryLayout}
@@ -10392,7 +10639,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                           <StatsSummaryOverall
                             solves={compareVisiblePageFilteredRawSolves}
                             overallSolves={compareFilteredRawSolves}
-                            overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
+                            overallStats={compareOverallStats}
                             allowOverallDerived={true}
                             mode="session"
                             selectedEvent={compareEventLabel}
@@ -10401,18 +10648,18 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                             selectedTagPills={compareSelectedTagPills}
                             summarySource="compare"
                             loadedSolveCount={compareFilteredRawSolves.length}
+                            solveIndexOffset={compareSolveIndexOffset}
                             onStatSelect={handleSummaryStatSelect}
                             profileColor={compareStyle?.primary || "#7c8cff"}
                             loading={compareSummaryLoading}
                             showWorstOverview={effectiveCompareShowAllActive}
                           />
                         </div>
-                        </>
-                      )}
                     </div>
                   </div>
                 )}
               </div>
+              )
             )}
           </div>
 
@@ -10554,7 +10801,45 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   className={`stats-item stats-item--tagBreakdown statsCardShell ${chartCardsLoading ? "is-loading" : ""}`}
                   aria-busy={chartCardsLoading}
                 >
+                  {compareEnabled &&
+                    renderGroupViewToggle(tagBreakdownCompareView, setTagBreakdownCompareView, "Tags")}
+                  {compareEnabled && tagBreakdownCompareView === "both" ? (
+                    <TagBreakdownPie
+                      key="both"
+                      compareMode
+                      solves={tagBreakdownSolves}
+                      aggregateItems={tagBreakdownAggregateItems}
+                      aggregateSummary={tagBreakdownAggregateItems ? activeBucketSummary : null}
+                      compareSolves={compareTagBreakdownSolves}
+                      compareAggregateItems={compareTagBreakdownAggregateItems}
+                      compareAggregateSummary={compareTagBreakdownAggregateItems ? activeCompareBucketSummary : null}
+                      compareColors={{ a: primaryAccentColor, b: compareAccentColor }}
+                      compareLabels={{ a: tableGroupNames.primary, b: tableGroupNames.compare }}
+                      tagConfig={safeTagConfig}
+                      eventKey={statsEvent}
+                      onSolveOpen={openSolveDetail}
+                      filteredFields={bothTagFilterFields}
+                      tagColors={tagBreakdownTagColors}
+                      profileColor={user?.Color || user?.color || "#2EC4B6"}
+                      onBucketSolvesOpen={openTagBucketSolves}
+                    />
+                  ) : compareEnabled && tagBreakdownCompareView === "compare" ? (
+                    <TagBreakdownPie
+                      key="compare"
+                      solves={compareTagBreakdownSolves}
+                      tagConfig={safeTagConfig}
+                      eventKey={compareEvent}
+                      onSolveOpen={openSolveDetail}
+                      filteredFields={compareTagFilterFields}
+                      tagColors={compareTagBreakdownTagColors}
+                      aggregateItems={compareTagBreakdownAggregateItems}
+                      aggregateSummary={compareTagBreakdownAggregateItems ? activeCompareBucketSummary : null}
+                      profileColor={user?.Color || user?.color || "#2EC4B6"}
+                      onBucketSolvesOpen={openCompareTagBucketSolves}
+                    />
+                  ) : (
                   <TagBreakdownPie
+                    key="primary"
                     solves={tagBreakdownSolves}
                     tagConfig={safeTagConfig}
                     eventKey={statsEvent}
@@ -10566,6 +10851,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     profileColor={user?.Color || user?.color || "#2EC4B6"}
                     onBucketSolvesOpen={openTagBucketSolves}
                   />
+                  )}
                 </div>
                 {stepSplitsSolves.length ? (
                   <div
@@ -10583,25 +10869,27 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 aria-busy={chartCardsLoading}
                 {...bindCardFocus(cardDefinitions.find((item) => item.key === "table")?.id)}
               >
-                {compareEnabled && (
-                  <div className="lineChartControls">
-                    <button
-                      type="button"
-                      className={`statsToggleBtn ${tableCompareView === "primary" ? "is-active" : ""}`}
-                      onClick={() => setTableCompareView("primary")}
-                    >
-                      A Table
-                    </button>
-                    <button
-                      type="button"
-                      className={`statsToggleBtn ${tableCompareView === "compare" ? "is-active" : ""}`}
-                      onClick={() => setTableCompareView("compare")}
-                    >
-                      B Table
-                    </button>
-                  </div>
-                )}
-                {tableUsesBucketRange ? (
+                {compareEnabled &&
+                  renderGroupViewToggle(tableCompareView, setTableCompareView, "Table")}
+                {tableShowsBoth ? (
+                  tableBothNeedsSolves ? (
+                    <div className="statsSummaryEmpty">
+                      Pick a solve-level range for both A and B to compare them side by side.
+                    </div>
+                  ) : (
+                    <CompareTimeTable
+                      solvesA={layoutViewMode === "time" ? timeViewFocusedSolves : chartVisibleSolves}
+                      solvesB={compareVisiblePageFilteredRawSolves}
+                      styleA={primaryCompareStyle}
+                      styleB={compareStyle}
+                      labelA={tableGroupNames.primary}
+                      labelB={tableGroupNames.compare}
+                      solveIndexOffsetA={tableSolveIndexOffset}
+                      solveIndexOffsetB={compareSolveIndexOffset}
+                      onSolveOpen={openSolveDetail}
+                    />
+                  )
+                ) : tableUsesBucketRange ? (
                   <BucketTable
                     profileColor={user?.Color || user?.color}
                     bucketItems={
@@ -10639,7 +10927,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     currentSession={compareEnabled && tableCompareView === "compare" ? compareSessionId : sessionId}
                     eventKey={compareEnabled && tableCompareView === "compare" ? compareEvent : statsEvent}
                     practiceMode={false}
-                    solveIndexOffset={compareEnabled && tableCompareView === "compare" ? null : tableSolveIndexOffset}
+                    solveIndexOffset={compareEnabled && tableCompareView === "compare" ? compareSolveIndexOffset : tableSolveIndexOffset}
                     {...bulkTagEditorProps}
                   />
                 )}

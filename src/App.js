@@ -8306,6 +8306,9 @@ function App() {
   return (
     <DbStatusProvider value={dbStatusValue}>
       <div className={`App ${!isHomePage ? "music-player-mode" : ""}`}>
+        {/* Top notices hang from the top edge as a notch over the page, so
+            showing one never pushes the timer/scramble down. */}
+        <div className="top-notices">
         <OfflineBanner
           isOnline={isOnline}
           pendingCount={offlineQueue.count}
@@ -8345,6 +8348,7 @@ function App() {
             </button>
           </div>
         ) : null}
+        </div>
         <div
           className={`navAndPage ${
             isHomePage || !playerBarVisible || playerBarSuppressed ? "fullHeight" : "reducedHeight"

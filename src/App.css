@@ -21,10 +21,9 @@
   color: var(--secondary-color);
 }
 
-/* Fills whatever height is left under the top notices (offline, import,
-   email...), so a notice shortens the page instead of pushing its bottom off
-   screen. With the player bar showing, the margin keeps the page clear of
-   the fixed bar. */
+/* Fills the height of the app (the top notices float over it as a notch).
+   With the player bar showing, the margin keeps the page clear of the fixed
+   bar. */
 .navAndPage {
   display: flex;
   flex: 1 1 0;

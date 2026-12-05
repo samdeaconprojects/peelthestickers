@@ -1287,7 +1287,9 @@ function LineChart({
                       className="lineChartLegendSwatch"
                       style={{ backgroundColor: item.color || "#2EC4B6" }}
                     />
-                    <span className="lineChartLegendLabel">{item.label}</span>
+                    <span className="lineChartLegendLabel" title={item.fullLabel || item.label}>
+                      {item.label}
+                    </span>
                   </div>
                 ))}
               </div>
