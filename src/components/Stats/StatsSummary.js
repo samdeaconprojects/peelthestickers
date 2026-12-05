@@ -1297,6 +1297,19 @@ function SummaryMetricTile({
   );
 }
 
+// The window's solve count, with the scope's whole count trailing it faintly
+// ("100 / 4,312") when the window is only part of it.
+function ViewCountValue({ count, total }) {
+  const totalCount = Number(total);
+  const showTotal = Number.isFinite(totalCount) && totalCount > Number(count || 0);
+  return (
+    <div className="ssViewCountValue">
+      {formatCount(count)}
+      {showTotal ? <span className="ssViewCountTotal"> / {formatCount(totalCount)}</span> : null}
+    </div>
+  );
+}
+
 function MetaStat({ label, value, tone = "default", stacked = false }) {
   const isSigmaLabel = label === "σ";
   return (
@@ -1657,6 +1670,7 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
   allowOverallDerived = true,
   toneColor = "",
   rival = null,
+  scopeSolveTotal = null,
 }) {
   const [timeTrendMode, setTimeTrendMode] = useState("average");
   const view = useCurrentViewSummary({
@@ -1944,7 +1958,7 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
 
           {isTileLayout ? (
             <div className="ssViewCount">
-              <div className="ssViewCountValue">{formatCount(view?.solveCount)}</div>
+              <ViewCountValue count={view?.solveCount} total={scopeSolveTotal} />
               <div className="ssViewCountLabel">solves</div>
               <div className="ssViewMeta ssViewMeta--date">{view?.dateRange || "—"}</div>
               {view?.indexRange !== "" && <div className="ssViewMeta ssViewMeta--range">{view?.indexRange || "—"}</div>}
@@ -2082,7 +2096,7 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
                 metricTones={summaryTones?.metrics || null}
                 left={
                   <>
-                    <div className="ssViewCountValue">{formatCount(view?.solveCount)}</div>
+                    <ViewCountValue count={view?.solveCount} total={scopeSolveTotal} />
                     <div className="ssViewCountLabel">solves</div>
                     <div className="ssViewMeta ssViewMeta--date">{view?.dateRange || "—"}</div>
                     {view?.indexRange !== "" && <div className="ssViewMeta ssViewMeta--range">{view?.indexRange || "—"}</div>}

@@ -132,6 +132,14 @@
   letter-spacing: -0.04em;
 }
 
+.ssViewCountTotal {
+  font-size: 0.36em;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0.45;
+}
+
 .ssViewCountLabel {
   margin-top: 0;
   font-size: 1.04rem;

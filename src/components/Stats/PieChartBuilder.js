@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import "./Stats.css";
 
@@ -12,16 +12,21 @@ const CALLOUT_BOTTOM_BOUND = CALLOUT_VIEWBOX_SIZE - 22;
 const CALLOUT_CHART_CLEARANCE = 16;
 const CALLOUT_TEXT_VERTICAL_SPREAD = 54;
 const CALLOUT_TEXT_SIDE_PAD = 8;
+// The one-line label sits on the leader's row, so it starts a little past the
+// line's end rather than touching it.
+const CALLOUT_LINE_TEXT_GAP = 3;
 const CALLOUT_NAME_SIDE_OFFSET = 36;
-// Rough width of one character of the small callout text (7px in the tag view), used to
-// keep the name clear of it without measuring the DOM.
-const CALLOUT_SECONDARY_CHAR_WIDTH = 3.7;
-const CALLOUT_NAME_GAP = 6;
-// Half the height of a label block (two stacked lines), used to keep the whole
-// block — not just its centre row — clear of the ring.
+// Rough width of one character of the small callout text (7px in the tag view),
+// used for the first paint before the stats text has been measured.
+const CALLOUT_SECONDARY_CHAR_WIDTH = 3.4;
+const CALLOUT_NAME_GAP = 7;
+// Half the height of a label block, used to keep the whole block — not just
+// its centre row — clear of the ring.
 const CALLOUT_TEXT_HALF_HEIGHT = 12;
 // Optional labels need this many label-rows of room before they're shown.
 const CALLOUT_SPACING_FACTOR = 1.6;
+// Room kept between the widest label and the edge of the fitted viewBox.
+const CALLOUT_VIEWBOX_PAD = 6;
 const DEFAULT_BOLD_PIE_PALETTE = [
   "#50B6FF",
   "#FB596D",
@@ -47,6 +52,16 @@ function normalizeCalloutLines(entry, percent) {
   }
   const count = entry?.value || 0;
   return [`${count} ${count === 1 ? "solve" : "solves"}`, `${percent}%`];
+}
+
+// Everything after the name shares one line: "Avg 8.83 · 30 solves". The
+// first part (the average) is drawn in the slice's colour.
+function splitCalloutStats(lines) {
+  const [lead = "", ...rest] = lines
+    .slice(1)
+    .map((line) => String(line || "").trim())
+    .filter(Boolean);
+  return { lead, rest: rest.join(" · ") };
 }
 
 // Spreads label rows apart around their preferred positions (rather than only
@@ -90,8 +105,17 @@ function distributeCalloutPositions(callouts) {
 
 // Each label hugs the outside of the chart at its own row: the elbow sits just
 // past the circle's edge at that height, so text never lands on the slices.
-function resolveCalloutSideLayout(callouts, direction, chartCenter, chartRadius) {
+function resolveCalloutSideLayout(callouts, direction, chartCenter, chartRadius, measuredStatsWidth) {
   const clearRadius = chartRadius + CALLOUT_CHART_CLEARANCE;
+  // Names sit a fixed gap past the widest stats line on this side.
+  const statsChars = callouts.reduce(
+    (max, callout) =>
+      Math.max(max, callout.stats.lead.length + (callout.stats.rest ? callout.stats.rest.length + 3 : 0)),
+    0
+  );
+  const statsWidth =
+    measuredStatsWidth > 0 ? measuredStatsWidth : statsChars * CALLOUT_SECONDARY_CHAR_WIDTH;
+  const nameOffset = Math.max(CALLOUT_NAME_SIDE_OFFSET, statsWidth + CALLOUT_NAME_GAP);
 
   return distributeCalloutPositions(callouts).map((callout) => {
     const dy = Math.max(0, Math.abs(callout.textY - chartCenter) - CALLOUT_TEXT_HALF_HEIGHT);
@@ -103,6 +127,8 @@ function resolveCalloutSideLayout(callouts, direction, chartCenter, chartRadius)
       direction < 0
         ? Math.min(clearX, leadX - CALLOUT_SIDE_ELBOW_OFFSET)
         : Math.max(clearX, leadX + CALLOUT_SIDE_ELBOW_OFFSET);
+    const textX = elbowX + direction * CALLOUT_TEXT_SIDE_PAD;
+    const labelX = textX + direction * CALLOUT_LINE_TEXT_GAP;
 
     return {
       ...callout,
@@ -110,7 +136,9 @@ function resolveCalloutSideLayout(callouts, direction, chartCenter, chartRadius)
       leadY,
       elbowX,
       elbowY: callout.textY,
-      textX: elbowX + direction * CALLOUT_TEXT_SIDE_PAD,
+      textX,
+      labelX,
+      nameX: labelX + direction * nameOffset,
     };
   });
 }
@@ -142,10 +170,20 @@ const PieChartBuilder = ({
   showInnerOutline,
   centerFillColor,
   startAngleDeg,
+  onLabelLayoutChange,
 }) => {
   const total = data.reduce((sum, entry) => sum + entry.value, 0);
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const lastHoveredShapeRef = useRef(null);
+  const svgRef = useRef(null);
+  // Rendered width of the widest stats line on each side, in viewBox units.
+  const [statsWidths, setStatsWidths] = useState({ left: 0, right: 0 });
+  // How far the labels reach past the chart's square on either side. The
+  // viewBox widens by this much both ways (keeping the ring centred), so a
+  // narrow card shrinks the chart and its labels together instead of letting
+  // the labels spill out of the card.
+  const [labelOverhang, setLabelOverhang] = useState(0);
+  const [labelBoxes, setLabelBoxes] = useState({ key: "[]", boxes: [] });
   const viewboxSize = showCallouts ? CALLOUT_VIEWBOX_SIZE : BASE_VIEWBOX_SIZE;
   const chartCenter = viewboxSize / 2;
   const chartRadius = showCallouts ? 108 : 86;
@@ -378,7 +416,8 @@ const PieChartBuilder = ({
       calloutAnchors[safeHoveredSlice] &&
       !chosen.some((anchor) => anchor.index === safeHoveredSlice)
     ) {
-      chosen.push(calloutAnchors[safeHoveredSlice]);
+      // Shown only while hovered, so it doesn't count toward the fitted width.
+      chosen.push({ ...calloutAnchors[safeHoveredSlice], transient: true });
     }
 
     return chosen;
@@ -389,9 +428,11 @@ const PieChartBuilder = ({
 
     const baseCallouts = promotedCallouts.map((anchor) => {
       const percent = Math.round((anchor.entry.value / total) * 100);
+      const lines = normalizeCalloutLines(anchor.entry, percent);
       return {
         ...anchor,
-        lines: normalizeCalloutLines(anchor.entry, percent),
+        lines,
+        stats: splitCalloutStats(lines),
         isActive: safeHoveredSlice == null ? anchor.index === 0 : safeHoveredSlice === anchor.index,
       };
     });
@@ -400,18 +441,69 @@ const PieChartBuilder = ({
       baseCallouts.filter((callout) => callout.direction < 0),
       -1,
       chartCenter,
-      chartRadius
+      chartRadius,
+      statsWidths.left
     );
 
     const rightCallouts = resolveCalloutSideLayout(
       baseCallouts.filter((callout) => callout.direction > 0),
       1,
       chartCenter,
-      chartRadius
+      chartRadius,
+      statsWidths.right
     );
 
     return [...leftCallouts, ...rightCallouts].sort((a, b) => a.index - b.index);
-  }, [chartCenter, chartRadius, promotedCallouts, safeHoveredSlice, total]);
+  }, [chartCenter, chartRadius, promotedCallouts, safeHoveredSlice, statsWidths, total]);
+
+  // Measure the stats text so the name column sits a fixed gap past it,
+  // whatever font the page ends up using.
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = (side) =>
+      Array.from(svg.querySelectorAll(`.pieChartCalloutSecondary[data-side="${side}"]`)).reduce(
+        (max, node) => Math.max(max, node.getComputedTextLength?.() || 0),
+        0
+      );
+    const next = { left: Math.ceil(measure("left")), right: Math.ceil(measure("right")) };
+    setStatsWidths((prev) =>
+      prev.left === next.left && prev.right === next.right ? prev : next
+    );
+
+    let minX = 0;
+    let maxX = viewboxSize;
+    const boxes = [];
+    svg.querySelectorAll(".pieChartCallout:not([data-transient])").forEach((node) => {
+      const box = node.getBBox?.();
+      if (!box || !box.width) return;
+      minX = Math.min(minX, box.x);
+      maxX = Math.max(maxX, box.x + box.width);
+      boxes.push({
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.ceil(box.width),
+        height: Math.ceil(box.height),
+      });
+    });
+    const reach = Math.max(0, -minX, maxX - viewboxSize);
+    // Rounded so sub-pixel text measurements don't keep nudging the chart.
+    const overhang = reach > 0 ? Math.ceil((reach + CALLOUT_VIEWBOX_PAD) / 4) * 4 : 0;
+    setLabelOverhang((prev) => (prev === overhang ? prev : overhang));
+    const boxesKey = JSON.stringify(boxes);
+    setLabelBoxes((prev) => (prev.key === boxesKey ? prev : { key: boxesKey, boxes }));
+  }, [callouts, viewboxSize]);
+
+  const viewBoxOverhang = showCallouts ? labelOverhang : 0;
+  const viewBoxWidth = viewboxSize + viewBoxOverhang * 2;
+  // Tells the parent where the labels sit (in viewBox units) so it can keep
+  // its own controls clear of them.
+  useEffect(() => {
+    onLabelLayoutChange?.({
+      viewBox: { x: -viewBoxOverhang, y: 0, width: viewBoxWidth, height: viewboxSize },
+      boxes: labelBoxes.boxes,
+    });
+  }, [labelBoxes, onLabelLayoutChange, viewBoxOverhang, viewBoxWidth, viewboxSize]);
 
   if (total === 0 || sortedData.length === 0) {
     return <p className="pieChartEmpty">No solves available</p>;
@@ -424,8 +516,9 @@ const PieChartBuilder = ({
     >
       <div className="pieChartCanvas">
         <svg
+          ref={svgRef}
           className="pieChartSvg"
-          viewBox={`0 0 ${viewboxSize} ${viewboxSize}`}
+          viewBox={`${-viewBoxOverhang} 0 ${viewBoxWidth} ${viewboxSize}`}
           preserveAspectRatio="xMidYMid meet"
         >
           {slices}
@@ -436,22 +529,11 @@ const PieChartBuilder = ({
                 resolveSliceColorIndex(callout.entry, callout.index) % resolvedPalette.length
               ];
             const textAnchor = callout.direction > 0 ? "start" : "end";
-            // Clear the longer of the two small lines (e.g. "Avg 10.48") so
-            // the name never butts up against it.
-            const secondaryChars = Math.max(
-              String(callout.lines[1] || "").length,
-              String(callout.lines[2] || "").length
-            );
-            const nameOffset = Math.max(
-              CALLOUT_NAME_SIDE_OFFSET,
-              secondaryChars * CALLOUT_SECONDARY_CHAR_WIDTH + CALLOUT_NAME_GAP
-            );
-            const nameX = callout.textX + callout.direction * nameOffset;
-            const nameAnchor = callout.direction > 0 ? "start" : "end";
             return (
               <g
                 key={`${callout.entry.label}-callout`}
                 className={`pieChartCallout ${callout.isActive ? "is-active" : ""}`}
+                data-transient={callout.transient ? "true" : undefined}
                 onMouseEnter={() => {
                   setHoveredSlice(callout.index);
                   onSliceHover?.(callout.entry, callout.index);
@@ -487,28 +569,24 @@ const PieChartBuilder = ({
                   cy={callout.outerY}
                   r="2.75"
                 />
-                <text
-                  x={callout.textX}
-                  y={callout.textY - 3}
-                    textAnchor={textAnchor}
-                    className="pieChartCalloutSecondary"
-                  >
-                    {callout.lines[1]}
-                  </text>
-                {callout.lines[2] ? (
+                {callout.stats.lead ? (
                   <text
-                    x={callout.textX}
-                    y={callout.textY + 11}
+                    x={callout.labelX}
+                    y={callout.textY}
+                    dominantBaseline="central"
                     textAnchor={textAnchor}
                     className="pieChartCalloutSecondary"
+                    data-side={callout.direction > 0 ? "right" : "left"}
                   >
-                    {callout.lines[2]}
+                    <tspan className="pieChartCalloutAverage">{callout.stats.lead}</tspan>
+                    {callout.stats.rest ? ` · ${callout.stats.rest}` : null}
                   </text>
                 ) : null}
                 <text
-                  x={nameX}
-                  y={callout.textY + 4}
-                  textAnchor={nameAnchor}
+                  x={callout.stats.lead ? callout.nameX : callout.labelX}
+                  y={callout.textY}
+                  dominantBaseline="central"
+                  textAnchor={textAnchor}
                   className="pieChartCalloutPrimary"
                 >
                   {callout.lines[0]}
@@ -624,6 +702,7 @@ PieChartBuilder.propTypes = {
   showCallouts: PropTypes.bool,
   maxCallouts: PropTypes.number,
   startAngleDeg: PropTypes.number,
+  onLabelLayoutChange: PropTypes.func,
   onSliceHover: PropTypes.func,
   onSliceLeave: PropTypes.func,
   highlightedKey: PropTypes.string,

@@ -3058,6 +3058,8 @@ td:nth-child(13) {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* The chart/sidebar split follows this view's own width (see below). */
+  container: tagBreakdown / inline-size;
 }
 
 .tagBreakdownHeader {
@@ -3305,6 +3307,14 @@ td:nth-child(13) {
 .tagBreakdownChartStage .pieChartCalloutSecondary {
   font-size: 7px;
   font-weight: 500;
+  /* Fixed-width digits so the stacked stats columns stay lined up. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* The average takes its slice's colour, like the name beside it. */
+.tagBreakdownChartStage .pieChartCalloutAverage {
+  fill: var(--pie-callout-accent, white);
+  font-weight: 700;
 }
 
 .tagBreakdownChartStage .pieChartCalloutLine {
@@ -3352,6 +3362,31 @@ td:nth-child(13) {
   transform: none;
 }
 
+/* Narrow card: the chart fills the width, so the toggles sit in a row above
+   it instead of over the top-left labels. */
+.tagBreakdownChartStage.is-toolsStacked {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tagBreakdownChartStage.is-toolsStacked .tagBreakdownChartReset {
+  position: static;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tagBreakdownChartStage.is-toolsStacked .tagBreakdownChartReset .tagBreakdownToolButton,
+.tagBreakdownChartStage.is-toolsStacked .tagBreakdownChartReset .pieChartResetButton {
+  width: auto;
+}
+
+.tagBreakdownChartStage.is-toolsStacked .pieChartRoot {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important;
+}
+
 .tagBreakdownChartReset .tagBreakdownToolButton:hover,
 .tagBreakdownChartReset .tagBreakdownToolButton:focus-visible,
 .tagBreakdownChartReset .tagBreakdownToolButton.is-active,
@@ -3371,6 +3406,34 @@ td:nth-child(13) {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
   overflow: hidden;
+}
+
+/* Too narrow for chart and sidebar side by side: the chart (labels included)
+   would shrink to fit, so it takes the full width and the focus card and
+   bucket list sit side by side underneath. */
+@container tagBreakdown (max-width: 940px) {
+  .tagBreakdownBody {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    max-height: none;
+  }
+
+  .tagBreakdownSidebar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 440px;
+    max-height: 440px;
+  }
+}
+
+@container tagBreakdown (max-width: 600px) {
+  .tagBreakdownSidebar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .tagBreakdownFocusCard {
@@ -5082,6 +5145,14 @@ input {
   font-weight: 900;
   line-height: 0.92;
   letter-spacing: 0.005em;
+}
+
+/* "/ 4,312" after "Last 100": the scope's whole solve count, smaller and faint. */
+.statsScopeDateTotal {
+  font-size: 0.6em;
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: 0.45;
 }
 
 .statsScopeDateSecondary {

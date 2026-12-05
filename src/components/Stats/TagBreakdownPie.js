@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import PieChartBuilder, { getPieSliceStrokeWidth } from "./PieChartBuilder";
 import { formatTime } from "../TimeList/TimeUtils";
 import {
@@ -346,6 +346,30 @@ function getRecentBucketSolves(solves, limit = 5) {
   return recent;
 }
 
+// Mirrors the svg's placement in the chart stage (see .tagBreakdownChartStage
+// .pieChartSvg: inset -6px 4px, 8px smaller than the stage).
+const CHART_SVG_INSET = { left: 4, top: -6, shrink: 8 };
+const CHART_TOOLS_CLEARANCE = 6;
+
+// Whether any label, laid out with the svg filling the stage, would overlap
+// the toggle column in the stage's top-left corner.
+function doLabelsHitCornerTools(stageSize, labelLayout, toolsSize) {
+  if (!stageSize.width || !stageSize.height || !labelLayout?.boxes?.length) return false;
+  const toolsWidth = (toolsSize.width || 130) + CHART_TOOLS_CLEARANCE;
+  const toolsHeight = (toolsSize.height || 90) + CHART_TOOLS_CLEARANCE;
+  const { viewBox, boxes } = labelLayout;
+  const svgWidth = stageSize.width - CHART_SVG_INSET.shrink;
+  const svgHeight = stageSize.height - CHART_SVG_INSET.shrink;
+  const scale = Math.min(svgWidth / viewBox.width, svgHeight / viewBox.height);
+  const offsetX = CHART_SVG_INSET.left + (svgWidth - viewBox.width * scale) / 2;
+  const offsetY = CHART_SVG_INSET.top + (svgHeight - viewBox.height * scale) / 2;
+  return boxes.some((box) => {
+    const left = offsetX + (box.x - viewBox.x) * scale;
+    const top = offsetY + (box.y - viewBox.y) * scale;
+    return left < toolsWidth && top < toolsHeight && top + box.height * scale > 0;
+  });
+}
+
 function TagBreakdownPie({
   solves,
   tagConfig,
@@ -438,6 +462,44 @@ function TagBreakdownPie({
   // so skip it for the next most partitioned field.
   const filteredFieldsKey = (Array.isArray(filteredFields) ? filteredFields : []).join("|");
   const [userPickedField, setUserPickedField] = useState(false);
+
+  // The chart toggles float in the stage's top-left corner. When the card is
+  // narrow enough that a label would land under them, they move to a row
+  // above the chart instead.
+  const [chartStage, setChartStage] = useState(null);
+  const chartToolsRef = useRef(null);
+  const chartToolsSizeRef = useRef({ width: 0, height: 0 });
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [chartLabelLayout, setChartLabelLayout] = useState(null);
+  useEffect(() => {
+    if (!chartStage || typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setStageSize((prev) =>
+        Math.round(prev.width) === Math.round(width) && Math.round(prev.height) === Math.round(height)
+          ? prev
+          : { width, height }
+      );
+    });
+    observer.observe(chartStage);
+    return () => observer.disconnect();
+  }, [chartStage]);
+  // Decided from where the labels would sit with the toggles as a corner
+  // column (the svg filling the stage), so stacking them, which shrinks the
+  // chart, can't flip the answer back.
+  const chartToolsStacked = useMemo(
+    () => doLabelsHitCornerTools(stageSize, chartLabelLayout, chartToolsSizeRef.current),
+    [chartLabelLayout, stageSize]
+  );
+  // Remember the column's size while it is a column, since stacked it's a row.
+  useEffect(() => {
+    if (!chartToolsStacked && chartToolsRef.current) {
+      chartToolsSizeRef.current = {
+        width: chartToolsRef.current.offsetWidth,
+        height: chartToolsRef.current.offsetHeight,
+      };
+    }
+  });
   useEffect(() => {
     setUserPickedField(false);
   }, [filteredFieldsKey]);
@@ -668,8 +730,11 @@ function TagBreakdownPie({
       ) : (
         <div className="tagBreakdownBody">
           <div className="tagBreakdownChartCard">
-            <div className="tagBreakdownChartStage">
-              <div className="tagBreakdownChartReset">
+            <div
+              ref={setChartStage}
+              className={`tagBreakdownChartStage ${chartToolsStacked ? "is-toolsStacked" : ""}`}
+            >
+              <div className="tagBreakdownChartReset" ref={chartToolsRef}>
                 {labelsToggleButton}
                 {startToggleButton}
                 {hasUnknownBucket ? unknownToggleButton : null}
@@ -696,6 +761,7 @@ function TagBreakdownPie({
                 // Best and worst ends of the ring meet at the start; at 9 o'clock
                 // their labels stack down the left column instead of crowding the top.
                 startAngleDeg={startAtTop ? -90 : 180}
+                onLabelLayoutChange={setChartLabelLayout}
                 sliceStrokeWidth={getPieSliceStrokeWidth(orderedBuckets.length)}
                 showInnerOutline
                 onSliceClick={(_, entry) => {

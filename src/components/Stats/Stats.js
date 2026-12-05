@@ -2763,14 +2763,18 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   // the timer's event changes (e.g. an event key binding), the scope still
   // names the old event until the reset below lands; the URL writer must not
   // record that stale scope, or the URL reader would restore the old event.
+  // Held in state (not a ref) so it lands in the same render as the scope
+  // reset: a ref flips as soon as the effect runs, and a sync re-render in
+  // between (e.g. the key binding's keyup) would see "reset done" alongside
+  // the old scope and push it into the URL.
   const timerScopeKey = `${String(currentEvent || "333").toUpperCase()}|${currentSession || "main"}`;
-  const lastTimerScopeKeyRef = useRef(timerScopeKey);
+  const [scopeTimerKey, setScopeTimerKey] = useState(timerScopeKey);
   // The session scope the Overall view was opened from, so "Session" returns to it.
   const zoomOutScopeRef = useRef(null);
-  const timerScopeResetPending = lastTimerScopeKeyRef.current !== timerScopeKey;
+  const timerScopeResetPending = scopeTimerKey !== timerScopeKey;
 
   useEffect(() => {
-    lastTimerScopeKeyRef.current = timerScopeKey;
+    setScopeTimerKey(timerScopeKey);
     zoomOutScopeRef.current = null;
     setScopeEvents([String(currentEvent || "333").toUpperCase()]);
     setScopeSessions(makeInitialScopeSessions(currentEvent, currentSession));
@@ -7873,6 +7877,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       ) {
         return (
           <StatsSummaryCurrent
+            scopeSolveTotal={overallCount}
             solves={visiblePageFilteredRawSolves}
             overallStats={renderedOverallStats}
             bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
@@ -7917,6 +7922,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       if (card.key === "summary-compare-secondary-current") {
         return (
                       <StatsSummaryCurrent
+                        scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
                         solves={compareVisiblePageFilteredRawSolves}
                         overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
                         bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
@@ -9292,8 +9298,12 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       perPage = nextPerPage;
     }
 
+    // Every solve in this scope, shown faintly after "Last N" ("Last 100 / 4,312").
+    const scopeTotalRaw = Number(rowKey === "compare" ? (canLoadMore ? null : total) : overallCount);
+    const totalAbove = (shown) => (Number.isFinite(scopeTotalRaw) && scopeTotalRaw > shown ? scopeTotalRaw : null);
+
     if (page === 0 && perPage > total && canLoadMore) {
-      return { primary: `Last ${perPage.toLocaleString()}`, secondary: "Loads older solves" };
+      return { primary: `Last ${perPage.toLocaleString()}`, secondary: "Loads older solves", total: totalAbove(perPage) };
     }
 
     const sliced = rowSolves.slice(
@@ -9306,6 +9316,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     return {
       primary: page === 0 ? `Last ${countText}` : `${countText} ${nextSolves.length === 1 ? "solve" : "solves"}`,
       secondary: formatCompactDateRange(nextSolves[0]?.datetime, nextSolves[nextSolves.length - 1]?.datetime),
+      total: totalAbove(nextSolves.length),
     };
   };
 
@@ -9510,7 +9521,12 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               openScopeModal(scopeModalKey, "date");
             }}
           >
-            <span className="statsScopeDatePrimary">{rangeSummary?.primary}</span>
+            <span className="statsScopeDatePrimary">
+              {rangeSummary?.primary}
+              {Number(rangeSummary?.total) > 0 ? (
+                <span className="statsScopeDateTotal"> / {Number(rangeSummary.total).toLocaleString()}</span>
+              ) : null}
+            </span>
             {rangeSummary?.secondary ? (
               <span className="statsScopeDateSecondary">{rangeSummary.secondary}</span>
             ) : null}
@@ -9527,13 +9543,16 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
   // Date chip content: when paging by solve count the count leads ("Last 100") with the
   // dates underneath; when a date range is the scope, the range leads with its solve count.
-  const buildDateSummary = ({ label, rangeText, count, hasDateFilter, page, showAll }) => {
+  const buildDateSummary = ({ label, rangeText, count, hasDateFilter, page, showAll, total }) => {
     const countText = Number(count) > 0 ? Number(count).toLocaleString() : "";
     const solvesText = countText ? `${countText} ${Number(count) === 1 ? "solve" : "solves"}` : "";
     const countLeads = statsViewMode === "standard" && isSolveLevelMode && !hasDateFilter && !!countText;
     if (!countLeads) return { primary: label, secondary: solvesText };
     const primary = showAll ? `All ${countText}` : page === 0 ? `Last ${countText}` : solvesText;
-    return { primary, secondary: rangeText };
+    // The scope's whole solve count trails the window ("Last 100 / 4,312"); "All N" already is it.
+    const totalCount = Number(total);
+    const showTotal = !showAll && Number.isFinite(totalCount) && totalCount > Number(count);
+    return { primary, secondary: rangeText, total: showTotal ? totalCount : null };
   };
   // Multi-event / merged-session index frame: "Last 1,000" (or "Last 100 each")
   // over the loaded solves' count and day span.
@@ -9561,6 +9580,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       hasDateFilter: hasActiveDateFilter,
       page: currentPage,
       showAll: showAllActive,
+      total: overallCount,
     });
   const compareDateSummary = buildDateSummary({
     label: compareDateFilterLabel,
@@ -9569,6 +9589,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     hasDateFilter: hasActiveCompareDateFilter,
     page: linkStatsControls ? currentPage : compareCurrentPage,
     showAll: linkStatsControls ? showAllActive : compareShowAllActive,
+    total: compareSessionCursor ? null : compareFilteredRawSolves.length,
   });
 
   // One-click hop between the timer's event and every event, keeping the range.
@@ -10036,6 +10057,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   {...bindCardFocus(cardDefinitions[0]?.id)}
                 >
                   <StatsSummaryCurrent
+                    scopeSolveTotal={overallCount}
                     solves={summaryCurrentSolves}
                     overallStats={renderedOverallStats}
                     bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
@@ -10062,6 +10084,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   {...bindCardFocus(cardDefinitions[0]?.id)}
                 >
                   <StatsSummary
+                    scopeSolveTotal={overallCount}
                     hideOverall
                     solves={summaryCurrentSolves}
                     overallSolves={stableOverallSolves}
@@ -10096,6 +10119,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     {...bindCardFocus(cardDefinitions[0]?.id)}
                   >
                     <StatsSummary
+                      scopeSolveTotal={overallCount}
                       hideOverall
                       solves={summaryCurrentSolves}
                       overallSolves={stableOverallSolves}
@@ -10132,6 +10156,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-current")?.id)}
                   >
           <StatsSummaryCurrent
+            scopeSolveTotal={overallCount}
             solves={summaryCurrentSolves}
             overallStats={renderedOverallStats}
             bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
@@ -10198,6 +10223,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                         {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-primary-current")?.id)}
                       >
                         <StatsSummary
+                        scopeSolveTotal={overallCount}
                         hideOverall
                         solves={summaryCurrentSolves}
                         overallSolves={stableOverallSolves}
@@ -10236,6 +10262,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                       {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-primary-current")?.id)}
                     >
                       <StatsSummaryCurrent
+                        scopeSolveTotal={overallCount}
                         solves={summaryCurrentSolves}
                         overallStats={renderedOverallStats}
                         bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
@@ -10301,6 +10328,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                           {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-secondary-current")?.id)}
                         >
                           <StatsSummary
+                          scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
                           hideOverall
                           solves={compareVisiblePageFilteredRawSolves}
                           overallSolves={compareFilteredRawSolves}
@@ -10338,6 +10366,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                           {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-compare-secondary-current")?.id)}
                         >
                           <StatsSummaryCurrent
+                            scopeSolveTotal={compareSessionCursor ? null : compareFilteredRawSolves.length}
                             solves={compareVisiblePageFilteredRawSolves}
                             overallStats={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
                             bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
