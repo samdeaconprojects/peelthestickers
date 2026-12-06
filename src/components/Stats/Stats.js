@@ -273,6 +273,17 @@ function getPaletteOptions() {
   ];
 }
 
+function getPaletteSwatch(paletteKey, profileColor = "#2EC4B6") {
+  if (paletteKey === PROFILE_PALETTE) return profileColor;
+  const meta = COMPARE_PALETTES[paletteKey];
+  if (meta?.mode === "gradient" && Array.isArray(meta.stops)) {
+    return `linear-gradient(90deg, ${meta.stops.join(", ")})`;
+  }
+  if (meta?.primary) return meta.primary;
+  // Default heatmap: fast → slow.
+  return "linear-gradient(90deg, #36d9b8, #f6e96b, #ff6f61)";
+}
+
 function mergeTagOptionMaps(...maps) {
   const mergedFields = new Set();
   maps.forEach((map) => {
@@ -8875,21 +8886,17 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     onViewChange,
     isMultiScope = false,
     rangeLabel = "",
+    // Session | Everything level toggle, as on the scope row (primary only).
+    level = null,
+    onLevelChange = null,
+    levelSessionLabel = "Session",
   }) => {
     if (!isOpen) return null;
 
     const tagsAvailable = !multiEvent || !multiEvent.isMulti;
-    // Same order as the scope row: events, sessions, tags, then the view/range.
-    const sectionButtons = [
-      { key: "event", label: "Events" },
-      { key: "session", label: "Sessions" },
-      ...(tagsAvailable ? [{ key: "tags", label: "Tags" }] : []),
-      { key: "date", label: isMultiScope ? "View" : "Range" },
-      ...(typeof onPaletteChange === "function" ? [{ key: "color", label: "Color" }] : []),
-    ];
+    const isTagSection = scopeModalSection === "tags" || String(scopeModalSection || "").startsWith("tag-");
     // Several events: the date-window view is the multi-event view.
     const timeViewName = isMultiScope ? "Everything" : "Time";
-    const viewName = view === "time" ? timeViewName : "Solves";
     const viewOptions = [
       {
         value: "solves",
@@ -8902,14 +8909,22 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         hint: isMultiScope ? "Each event side by side over a window of days" : "Pick a window of days",
       },
     ];
-    const viewExplainer =
-      view === "time"
-        ? isMultiScope
-          ? "Every solve in the days you pick, broken down by event."
-          : "Every solve in the days you pick. Step through them with the arrows in the bar."
-        : isMultiScope
-        ? "Your most recent solves across the selected events, combined into one set of solve cards."
-        : "Your most recent solves. Page older and newer with the arrows in the bar.";
+    const hasLevelToggle = !!level && typeof onLevelChange === "function";
+    const levelOptions = [
+      {
+        value: "session",
+        label: levelSessionLabel,
+        title:
+          levelSessionLabel === "Session"
+            ? "One session, counted back by solves"
+            : "The selected events' latest solves together",
+      },
+      {
+        value: "overall",
+        label: "Everything",
+        title: "Every event side by side over a window of days",
+      },
+    ];
 
     const activeTagField = getTagFieldForSection(scopeModalSection);
     const resolvedTagEvent =
@@ -8919,6 +8934,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       ["Method", "Alg_PLL", "Alg_OLL", "Alg_CMLL", "Alg_CLL"].includes(field)
     );
     const quickTagNavItems = [
+      { key: "tags", label: "All tags" },
       quickTagFields.includes("CubeModel") ? { key: "tag-cube-model", label: "Cube Model" } : null,
       quickTagFields.includes("CrossColor") ? { key: "tag-cross-color", label: "Start Color" } : null,
       hasMethodOrAlgorithms ? { key: "tag-method", label: "Method + Algorithms" } : null,
@@ -8931,76 +8947,288 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         ? (next) => onTagColorsChange(resolvedTagEvent, next)
         : null;
 
-    return (
-      <div
-        className="detailPopup"
-        role="dialog"
-        aria-modal="true"
-        onMouseDown={(event) => {
-          if (event.target.classList?.contains("detailPopup")) closeScopeModal();
-        }}
-      >
-        <div className="detailPopupContent statsScopeModal">
-          <button
-            type="button"
-            className="closePopup statsScopeModalClose"
-            onClick={closeScopeModal}
+    // ---- Bar values ----
+    const eventMeta = getEventDisplayMeta(
+      multiEvent ? (multiEvent.isMulti ? ALL_EVENTS : multiEvent.items.find((item) => item.active)?.key) : eventValue
+    );
+    const eventBarLabel = multiEvent
+      ? multiEvent.label
+      : eventValue === ALL_EVENTS
+      ? "All Events"
+      : eventMeta.label;
+    const sessionBarLabel = multiSession
+      ? multiSession.label
+      : sessionValue === ALL_SESSIONS
+      ? "All Sessions"
+      : normalizeSessionLabel(
+          sessionValue,
+          sessionItems.find((s) => s.SessionID === sessionValue)?.SessionName || sessionValue
+        );
+    const activeTagCount = Object.values(sanitizeTagSelection(tagSelection)).filter((value) =>
+      String(value || "").trim()
+    ).length;
+    const tagBarLabel = activeTagCount ? summarizeTagSelection(tagSelection, safeTagConfig) : "Any";
+    const rangeBarLabel = rangeLabel || dateLabel || "—";
+    const showRangeAsView = isMultiScope && !hasLevelToggle;
+    const paletteSwatch = getPaletteSwatch(paletteValue, profileChartStyle?.primary || accentColor);
+
+    const barCells = [
+      {
+        key: "event",
+        caption: multiEvent?.isMulti ? "Events" : "Event",
+        value: eventBarLabel,
+        icon: eventMeta.puzzleEvent ? (
+          <span
+            className={`statsScopeEventIcon statsScopeBarEventIcon ${eventMeta.puzzleEvent === "333OH" ? "statsScopeEventIcon--oh" : ""}`}
+            aria-hidden="true"
           >
-            x
-          </button>
+            <PuzzleSVG
+              event={eventMeta.puzzleEvent}
+              scramble=""
+              isStatsHeaderIcon
+              colorStyle={settings?.statsSelectorPuzzleSvgStyle || "grayscale"}
+            />
+          </span>
+        ) : null,
+      },
+      { key: "session", caption: "Sessions", value: sessionBarLabel },
+      tagsAvailable
+        ? {
+            key: "tags",
+            caption: activeTagCount ? `Tags · ${activeTagCount}` : "Tags",
+            value: tagBarLabel,
+            muted: !activeTagCount,
+            icon: (
+              <span className="statsScopeBarIcon statsScopeBarIcon--tag" aria-hidden="true">
+                <img src={tagBadge} alt="" />
+              </span>
+            ),
+          }
+        : null,
+      {
+        key: "date",
+        caption: showRangeAsView ? "View" : view === "time" || !indexFrame ? "Date range" : "Range",
+        value: rangeBarLabel,
+      },
+      typeof onPaletteChange === "function"
+        ? {
+            key: "color",
+            caption: "Color",
+            value: paletteLabel,
+            icon: <span className="statsScopeBarSwatch" style={{ background: paletteSwatch }} aria-hidden="true" />,
+          }
+        : null,
+    ].filter(Boolean);
 
-          <div className="statsScopeModalHeader">
-            <p className="statsScopeModalEyebrow">{title}</p>
-            <h3>{subtitle}</h3>
-            <p>
-              {isMultiScope ? `${viewName} view${rangeLabel ? ` · ${rangeLabel}` : ""}` : rangeLabel}
-            </p>
-          </div>
+    const isCellActive = (key) => (key === "tags" ? isTagSection : scopeModalSection === key);
 
-          <div className="statsScopeModalNav">
-            {sectionButtons.map((item) => (
+    const renderDatePanel = () => {
+      // The date window (or solve count) for whichever view is in play.
+      const showIndex = !!indexFrame && (!isMultiScope || view === "solves");
+      const showDates = !isMultiScope || view === "time";
+      return (
+        <div className="statsScopeViewPanel">
+          {showRangeAsView ? (
+            <div className="statsScopeViewSwitch" role="radiogroup" aria-label="View by">
+              {viewOptions.map((option) => {
+                const active = view === option.value;
+                return (
+                  <button
+                    key={`${scopeKey}-view-${option.value}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`statsScopeViewOption ${active ? "active" : ""}`}
+                    onClick={() => {
+                      if (!active && typeof onViewChange === "function") onViewChange(option.value);
+                    }}
+                  >
+                    <span className="statsScopeViewOptionLabel">{option.label}</span>
+                    <span className="statsScopeViewOptionHint">{option.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {showIndex ? renderIndexFramePicker(indexFrame, scopeKey, accentColor) : null}
+          {isMultiScope && view === "solves" && !indexFrame ? (
+            <div className="statsScopeModalMeta">Use + and − in the bar to change how many solves are in view.</div>
+          ) : null}
+          {showDates ? (
+            <>
+              {showIndex ? (
+                <div className="statsScopeMultiGroupLabel statsScopeTimeCustomLabel">Or a date range</div>
+              ) : null}
+              <StatsDateRangePicker
+                startDay={dateStartDay}
+                endDay={dateEndDay}
+                accentColor={accentColor}
+                onApply={onDateApply}
+              />
+            </>
+          ) : null}
+        </div>
+      );
+    };
+
+    const renderTagPanel = () => (
+      <>
+        {quickTagNavItems.length > 1 ? (
+          <div className="statsScopeTagQuickNav">
+            {quickTagNavItems.map((item) => (
               <button
-                key={`${scopeKey}-${item.key}`}
+                key={`${scopeKey}-nav-${item.key}`}
                 type="button"
-                className={`statsScopeNavBtn ${scopeModalSection === item.key ? "active" : ""}`}
+                className={`statsScopeMiniPill ${scopeModalSection === item.key ? "active" : ""}`}
                 onClick={() => setScopeModalSection(item.key)}
               >
                 {item.label}
               </button>
             ))}
           </div>
+        ) : null}
+        <TagBar
+          key={`${scopeKey}-tagbar-${scopeModalSection}`}
+          tags={tagSelection}
+          eventKey={resolvedTagEvent}
+          tagColors={scopeTagColors}
+          onChange={onTagSelectionChange}
+          onTagColorsChange={handleScopeTagColorsChange}
+          tagConfig={safeTagConfig}
+          cubeModelOptions={cubeModelOptions}
+          discoveredOptions={discoveredOptions}
+          profileColor={user?.Color || user?.color || "#2EC4B6"}
+          variant="stats"
+          algorithmGrouping="method"
+          showEventScopedAlgorithmFields
+          expandMethodAlgorithms
+          allowAdditions
+          activeField={scopeModalSection === "tags" ? undefined : activeTagField}
+        />
+      </>
+    );
 
-          <div className="statsScopeModalSection">
+    const panelHints = {
+      event: multiEvent ? "Tap to add or remove · “only” keeps just that one" : "Which puzzle to look at",
+      session: multiSession ? "Main sessions, every session, or pick your own" : "Which session of this event",
+      tags: "Only count solves with these tags",
+      date: isMultiScope
+        ? view === "time"
+          ? "Every solve in the days you pick, broken down by event"
+          : "Your most recent solves across the selected events"
+        : indexFrame
+        ? "Count back by solves, or pick a window of days"
+        : "Pick a window of days",
+      color: "How this scope's charts are colored",
+    };
+    const activePanelKey = isTagSection ? "tags" : scopeModalSection;
+    const activeCell = barCells.find((cell) => cell.key === activePanelKey) || barCells[0];
+
+    return (
+      <div
+        className="detailPopup"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${title}: ${subtitle}`}
+        onMouseDown={(event) => {
+          if (event.target.classList?.contains("detailPopup")) closeScopeModal();
+        }}
+      >
+        <div
+          className="detailPopupContent statsScopeModal statsScopeModal--bar"
+          style={{
+            "--scope-accent": accentColor,
+            "--scope-accent-soft": `${accentColor}1f`,
+            "--scope-accent-mid": `${accentColor}55`,
+          }}
+        >
+          <div className="statsScopeBarWrap">
+            <div className="statsScopeBar" role="tablist" aria-label="Scope settings">
+              <div className="statsScopeBarCell statsScopeBarCell--scope" title={subtitle}>
+                <span className="statsScopeBarDot" aria-hidden="true" />
+                <span className="statsScopeBarText">
+                  <span className="statsScopeBarCaption">Stats</span>
+                  <span className="statsScopeBarValue">{title}</span>
+                </span>
+              </div>
+
+              {hasLevelToggle ? (
+                <div className="statsScopeBarCell statsScopeBarCell--level">
+                  <div className="statsScopeBarLevel" role="radiogroup" aria-label="View by">
+                    {levelOptions.map((option) => {
+                      const active = level === option.value;
+                      return (
+                        <button
+                          key={`${scopeKey}-level-${option.value}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={option.title}
+                          className={`statsScopeBarLevelBtn ${active ? "is-active" : ""}`}
+                          onClick={() => {
+                            if (!active) onLevelChange(option.value);
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {barCells.map((cell) => {
+                const active = isCellActive(cell.key);
+                return (
+                  <button
+                    key={`${scopeKey}-bar-${cell.key}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`statsScopeBarCell statsScopeBarCell--${cell.key} ${active ? "is-active" : ""} ${
+                      cell.muted ? "is-muted" : ""
+                    }`}
+                    onClick={() => setScopeModalSection(cell.key)}
+                    title={`${cell.caption}: ${cell.value}`}
+                  >
+                    {cell.icon}
+                    <span className="statsScopeBarText">
+                      <span className="statsScopeBarCaption">{cell.caption}</span>
+                      <span className="statsScopeBarValue">{cell.value}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
-              className={`statsScopeSectionHeader ${scopeModalSection === "event" ? "active" : ""}`}
-              onClick={() => setScopeModalSection("event")}
+              className="statsScopeBarClose"
+              onClick={closeScopeModal}
+              aria-label="Close"
+              title="Close (Esc)"
             >
-              <span>Events</span>
-              <span>
-                {multiEvent
-                  ? multiEvent.label
-                  : eventValue === ALL_EVENTS ? "All Events" : eventValue === "333" ? "3x3" : eventValue}
-              </span>
+              ×
             </button>
+          </div>
 
-            {scopeModalSection === "event" && multiEvent && renderMultiEventPicker(multiEvent, scopeKey, accentColor)}
-            {scopeModalSection === "event" && !multiEvent && (
+          <div className="statsScopePanel" role="tabpanel">
+            <div className="statsScopePanelHead">
+              <h3>{activeCell.caption.replace(/ · \d+$/, "")}</h3>
+              {panelHints[activePanelKey] ? <p>{panelHints[activePanelKey]}</p> : null}
+            </div>
+
+            {activePanelKey === "event" && multiEvent && renderMultiEventPicker(multiEvent, scopeKey, accentColor)}
+            {activePanelKey === "event" && !multiEvent && (
               <div className="statsScopeChipGrid">
                 {eventItems.map((eventKey) => {
-                  const label =
-                    eventKey === ALL_EVENTS ? "All Events" : eventKey === "333" ? "3x3" : eventKey;
+                  const label = eventKey === ALL_EVENTS ? "All Events" : getEventDisplayMeta(eventKey).label;
                   const active = eventValue === eventKey;
                   return (
                     <button
                       key={`${scopeKey}-event-${eventKey}`}
                       type="button"
                       className={`statsScopeChip ${active ? "active" : ""}`}
-                      style={
-                        active
-                          ? { borderColor: accentColor, background: `${accentColor}22` }
-                          : undefined
-                      }
                       onClick={() => onEventChange(eventKey)}
                     >
                       {label}
@@ -9009,45 +9237,19 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 })}
               </div>
             )}
-          </div>
 
-          <div className="statsScopeModalSection">
-            <button
-              type="button"
-              className={`statsScopeSectionHeader ${scopeModalSection === "session" ? "active" : ""}`}
-              onClick={() => setScopeModalSection("session")}
-            >
-              <span>Sessions</span>
-              <span>
-                {multiSession
-                  ? multiSession.label
-                  : sessionValue === ALL_SESSIONS
-                  ? "All Sessions"
-                  : normalizeSessionLabel(
-                      sessionValue,
-                      sessionItems.find((s) => s.SessionID === sessionValue)?.SessionName || sessionValue
-                    )}
-              </span>
-            </button>
-
-            {scopeModalSection === "session" && multiSession && renderMultiSessionPicker(multiSession, scopeKey, accentColor)}
-            {scopeModalSection === "session" && !multiSession && (
+            {activePanelKey === "session" && multiSession && renderMultiSessionPicker(multiSession, scopeKey, accentColor)}
+            {activePanelKey === "session" && !multiSession && (
               <div className="statsScopeChipGrid">
                 {sessionItems.map((s) => {
                   const sid = s.SessionID || "main";
                   const label = normalizeSessionLabel(sid, s.SessionName || sid);
                   const active = sid === sessionValue;
-
                   return (
                     <button
                       key={`${scopeKey}-session-${sid}`}
                       type="button"
                       className={`statsScopeChip ${active ? "active" : ""}`}
-                      style={
-                        active
-                          ? { borderColor: accentColor, background: `${accentColor}22` }
-                          : undefined
-                      }
                       onClick={() => onPickSession(sid)}
                     >
                       {label}
@@ -9056,209 +9258,35 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 })}
               </div>
             )}
-          </div>
 
-          {tagsAvailable && (
-          <div className="statsScopeModalSection">
-            <button
-              type="button"
-              className={`statsScopeSectionHeader ${scopeModalSection === "tags" ? "active" : ""}`}
-              onClick={() => setScopeModalSection("tags")}
-            >
-              <span>Shared Tags</span>
-              <span>{summarizeTagSelection(tagSelection, safeTagConfig)}</span>
-            </button>
+            {activePanelKey === "tags" && tagsAvailable && renderTagPanel()}
 
-            {scopeModalSection === "tags" && (
-              <>
-                <div className="statsScopeTagQuickNav">
-                  {quickTagNavItems.map((item) => (
+            {activePanelKey === "date" && renderDatePanel()}
+
+            {activePanelKey === "color" && typeof onPaletteChange === "function" && (
+              <div className="statsScopePaletteGrid">
+                {paletteOptions.map((option) => {
+                  const active = option.value === paletteValue;
+                  return (
                     <button
-                      key={`${scopeKey}-${item.key}`}
+                      key={`${scopeKey}-palette-${option.value}`}
                       type="button"
-                      className={`statsScopeMiniPill ${scopeModalSection === item.key ? "active" : ""}`}
-                      onClick={() => setScopeModalSection(item.key)}
+                      className={`statsScopePaletteOption ${active ? "active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => onPaletteChange(option.value)}
                     >
-                      {item.label}
+                      <span
+                        className="statsScopePaletteSwatch"
+                        style={{ background: getPaletteSwatch(option.value, profileChartStyle?.primary || accentColor) }}
+                        aria-hidden="true"
+                      />
+                      <span>{option.label}</span>
                     </button>
-                  ))}
-                </div>
-
-                <TagBar
-                  tags={tagSelection}
-                  eventKey={resolvedTagEvent}
-                  tagColors={scopeTagColors}
-                  onChange={onTagSelectionChange}
-                  onTagColorsChange={handleScopeTagColorsChange}
-                  tagConfig={safeTagConfig}
-                  cubeModelOptions={cubeModelOptions}
-                  discoveredOptions={discoveredOptions}
-                  profileColor={user?.Color || user?.color || "#2EC4B6"}
-                  variant="stats"
-                  algorithmGrouping="method"
-                  showEventScopedAlgorithmFields
-                  expandMethodAlgorithms
-                  allowAdditions
-                />
-              </>
-            )}
-
-            {String(scopeModalSection || "").startsWith("tag-") && (
-              <>
-                <div className="statsScopeTagQuickNav">
-                  {quickTagNavItems.map((item) => (
-                    <button
-                      key={`${scopeKey}-nav-${item.key}`}
-                      type="button"
-                      className={`statsScopeMiniPill ${scopeModalSection === item.key ? "active" : ""}`}
-                      onClick={() => setScopeModalSection(item.key)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-
-                <TagBar
-                  tags={tagSelection}
-                  eventKey={resolvedTagEvent}
-                  tagColors={scopeTagColors}
-                  onChange={onTagSelectionChange}
-                  onTagColorsChange={handleScopeTagColorsChange}
-                  tagConfig={safeTagConfig}
-                  cubeModelOptions={cubeModelOptions}
-                  discoveredOptions={discoveredOptions}
-                  profileColor={user?.Color || user?.color || "#2EC4B6"}
-                  variant="stats"
-                  algorithmGrouping="method"
-                  showEventScopedAlgorithmFields
-                  expandMethodAlgorithms
-                  allowAdditions
-                  activeField={activeTagField}
-                />
-              </>
-            )}
-          </div>
-          )}
-
-          <div className="statsScopeModalSection">
-            <button
-              type="button"
-              className={`statsScopeSectionHeader ${scopeModalSection === "date" ? "active" : ""}`}
-              onClick={() => setScopeModalSection("date")}
-            >
-              <span>{isMultiScope ? "View" : "Range"}</span>
-              <span>
-                {isMultiScope ? viewName : rangeLabel}
-                {isMultiScope && rangeLabel ? ` · ${rangeLabel}` : ""}
-              </span>
-            </button>
-
-            {/* Single event: no view switch, just the solve count or a date range. */}
-            {scopeModalSection === "date" && !isMultiScope && (
-              <div className="statsScopeViewPanel">
-                {indexFrame ? renderIndexFramePicker(indexFrame, scopeKey, accentColor) : null}
-                <div className="statsScopeMultiGroupLabel statsScopeTimeCustomLabel">
-                  {indexFrame ? "Or a date range" : "Date range"}
-                </div>
-                <StatsDateRangePicker
-                  startDay={dateStartDay}
-                  endDay={dateEndDay}
-                  accentColor={accentColor}
-                  onApply={onDateApply}
-                />
-              </div>
-            )}
-
-            {scopeModalSection === "date" && isMultiScope && (
-              <div className="statsScopeViewPanel">
-                <div className="statsScopeViewSwitch" role="radiogroup" aria-label="View by">
-                  {viewOptions.map((option) => {
-                    const active = view === option.value;
-                    return (
-                      <button
-                        key={`${scopeKey}-view-${option.value}`}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={`statsScopeViewOption ${active ? "active" : ""}`}
-                        style={
-                          active
-                            ? { borderColor: accentColor, background: `${accentColor}22` }
-                            : undefined
-                        }
-                        onClick={() => {
-                          if (!active && typeof onViewChange === "function") onViewChange(option.value);
-                        }}
-                      >
-                        <span className="statsScopeViewOptionLabel">{option.label}</span>
-                        <span className="statsScopeViewOptionHint">{option.hint}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <p className="statsScopeViewExplainer">{viewExplainer}</p>
-
-                {view === "solves" ? (
-                  indexFrame ? (
-                    renderIndexFramePicker(indexFrame, scopeKey, accentColor)
-                  ) : (
-                    <div className="statsScopeModalMeta">
-                      Use + and − in the bar to change how many solves are in view.
-                    </div>
-                  )
-                ) : (
-                  <>
-                    <StatsDateRangePicker
-                      startDay={dateStartDay}
-                      endDay={dateEndDay}
-                      accentColor={accentColor}
-                      onApply={onDateApply}
-                    />
-                  </>
-                )}
+                  );
+                })}
               </div>
             )}
           </div>
-
-          {typeof onPaletteChange === "function" && (
-            <div className="statsScopeModalSection">
-              <button
-                type="button"
-                className={`statsScopeSectionHeader ${scopeModalSection === "color" ? "active" : ""}`}
-                onClick={() => setScopeModalSection("color")}
-              >
-                <span>Color</span>
-                <span>{paletteLabel}</span>
-              </button>
-
-              {scopeModalSection === "color" && (
-                <>
-                  <div className="statsScopeChipGrid">
-                    {paletteOptions.map((option) => {
-                      const active = option.value === paletteValue;
-                      return (
-                        <button
-                          key={`${scopeKey}-palette-${option.value}`}
-                          type="button"
-                          className={`statsScopeChip ${active ? "active" : ""}`}
-                          style={
-                            active
-                              ? { borderColor: accentColor, background: `${accentColor}22` }
-                              : undefined
-                          }
-                          onClick={() => onPaletteChange(option.value)}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="statsScopeModalMeta">Selected style: {paletteLabel}</div>
-                </>
-              )}
-            </div>
-          )}
         </div>
       </div>
     );
@@ -10216,6 +10244,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             },
         view: primaryScopeView,
         onViewChange: handlePrimaryViewChange,
+        level: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
+        onLevelChange: handlePrimaryLevelChange,
+        levelSessionLabel: statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
         isMultiScope: statsViewMode === "time",
         rangeLabel: primaryDateSummary?.primary || "",
       })}

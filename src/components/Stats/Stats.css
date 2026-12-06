@@ -5842,3 +5842,463 @@ input {
   font-size: 18px;
   font-weight: 900;
 }
+
+/* ---- Scope modal: horizontal bar ----
+   Mirrors the scope row on the page, left to right:
+   scope · Session|Everything · event · sessions · tags · range · color.
+   Each bar cell opens its panel underneath. */
+.statsScopeModal.statsScopeModal--bar {
+  width: min(1120px, 94vw);
+  max-width: 94vw;
+  max-height: 86vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: var(--detail-surface-strong, #121722);
+  /* Pinned near the top so the bar stays put as panels change height. */
+  align-self: flex-start;
+  margin-top: 4vh;
+  max-height: calc(100vh - 56px - 4vh);
+}
+
+.statsScopeBarWrap {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.02);
+  flex: 0 0 auto;
+}
+
+.statsScopeBar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.statsScopeBar::-webkit-scrollbar {
+  display: none;
+}
+
+.statsScopeBarCell {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  color: white;
+  font: inherit;
+  text-align: left;
+  flex: 1 1 0;
+  transition: background 0.16s ease;
+}
+
+/* Hairline dividers between cells. */
+.statsScopeBarCell + .statsScopeBarCell::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: rgba(255,255,255,0.09);
+}
+
+button.statsScopeBarCell {
+  cursor: pointer;
+}
+
+button.statsScopeBarCell:hover {
+  background: rgba(255,255,255,0.05);
+}
+
+button.statsScopeBarCell:focus-visible {
+  outline: 2px solid var(--scope-accent, #2EC4B6);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+/* Active cell: accent wash + underline. */
+.statsScopeBarCell.is-active {
+  background: var(--scope-accent-soft, rgba(46,196,182,0.12));
+}
+
+.statsScopeBarCell.is-active::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--scope-accent, #2EC4B6);
+}
+
+.statsScopeBarCell.is-active + .statsScopeBarCell::before,
+.statsScopeBarCell.is-active::before {
+  opacity: 0;
+}
+
+.statsScopeBarCell--scope,
+.statsScopeBarCell--level {
+  flex: 0 0 auto;
+}
+
+.statsScopeBarCell--scope {
+  padding-right: 18px;
+}
+
+.statsScopeBarCell--event,
+.statsScopeBarCell--session,
+.statsScopeBarCell--date {
+  flex-grow: 1.4;
+}
+
+.statsScopeBarCell--tags {
+  flex-grow: 1.2;
+}
+
+.statsScopeBarCell--color {
+  flex: 0 1 auto;
+}
+
+.statsScopeBarDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--scope-accent, #2EC4B6);
+  box-shadow: 0 0 0 4px var(--scope-accent-soft, rgba(46,196,182,0.14));
+  flex: 0 0 auto;
+}
+
+.statsScopeBarText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.statsScopeBarCaption {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.48);
+  white-space: nowrap;
+}
+
+.statsScopeBarCell.is-active .statsScopeBarCaption {
+  color: var(--scope-accent, #2EC4B6);
+}
+
+.statsScopeBarValue {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statsScopeBarCell.is-muted .statsScopeBarValue {
+  color: rgba(255,255,255,0.5);
+  font-weight: 700;
+}
+
+.statsScopeBarIcon {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.statsScopeBarIcon svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.statsScopeBarIcon--tag {
+  width: 22px;
+  height: 22px;
+}
+
+.statsScopeBarIcon--tag img {
+  width: 18px;
+  height: 18px;
+  opacity: 0.55;
+}
+
+.statsScopeBarCell.is-active .statsScopeBarIcon--tag img {
+  opacity: 0.9;
+}
+
+.statsScopeBarSwatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+  flex: 0 0 auto;
+}
+
+/* Session | Everything: a small two-way toggle inside the bar. */
+.statsScopeBarLevel {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: rgba(0,0,0,0.25);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+}
+
+.statsScopeBarLevelBtn {
+  appearance: none;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255,255,255,0.55);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.statsScopeBarLevelBtn:hover:not(.is-active) {
+  color: white;
+  background: rgba(255,255,255,0.07);
+}
+
+.statsScopeBarLevelBtn.is-active {
+  color: white;
+  background: var(--scope-accent-mid, rgba(46,196,182,0.35));
+}
+
+.statsScopeBarClose {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 40px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.04);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.7);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.statsScopeBarClose:hover {
+  color: white;
+  background: rgba(255,255,255,0.1);
+}
+
+/* Panel under the bar. */
+.statsScopePanel {
+  flex: 1 1 auto;
+  min-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 22px;
+}
+
+.statsScopePanelHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 14px;
+}
+
+.statsScopePanelHead h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  color: white;
+}
+
+.statsScopePanelHead p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255,255,255,0.55);
+}
+
+.statsScopeModal--bar .statsScopeChip.active,
+.statsScopeModal--bar .statsScopeViewOption.active {
+  border-color: var(--scope-accent, #2EC4B6);
+  background: var(--scope-accent-soft, rgba(46,196,182,0.16));
+}
+
+.statsScopeModal--bar .statsScopeMiniPill.active {
+  border-color: var(--scope-accent-mid, rgba(46,196,182,0.45));
+  background: var(--scope-accent-soft, rgba(46,196,182,0.16));
+}
+
+.statsScopeModal--bar .statsScopeTagQuickNav {
+  margin-top: 0;
+}
+
+.statsScopePaletteGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.statsScopePaletteOption {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: var(--theme-surface-soft, rgba(255,255,255,0.05));
+  color: white;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.statsScopePaletteOption:hover {
+  background: rgba(255,255,255,0.1);
+}
+
+.statsScopePaletteOption.active {
+  border-color: var(--scope-accent, #2EC4B6);
+  background: var(--scope-accent-soft, rgba(46,196,182,0.14));
+}
+
+.statsScopePaletteSwatch {
+  width: 28px;
+  height: 18px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+  flex: 0 0 auto;
+}
+
+/* Narrow screens: cells keep a readable width and the bar scrolls sideways. */
+@media (max-width: 900px) {
+  .statsScopeBarCell {
+    flex: 0 0 auto;
+    max-width: 220px;
+    padding: 8px 12px;
+  }
+
+  .statsScopeBarCell--scope .statsScopeBarText {
+    display: none;
+  }
+
+  .statsScopePanel {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  .statsScopeModal.statsScopeModal--bar {
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    margin-top: 0;
+    max-height: calc(100vh - 28px);
+    padding: 0;
+  }
+
+  .statsScopeBarWrap {
+    padding: 8px;
+  }
+}
+
+/* Event puzzle in the scope bar: same drawing as the scope row's icon. */
+.statsScopeBar .statsScopeBarEventIcon {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+}
+
+/* The header cube is drawn ~90px wide; shrink it to sit inside the cell. */
+.statsScopeBar .statsScopeBarEventIcon .puzzle-svg-wrap {
+  transform: translate(-4px, -5px) scale(0.4);
+  transform-origin: center center;
+}
+
+/* Phones: the bar wraps into a grid so every cell is visible. */
+@media (max-width: 760px) {
+  .statsScopeBar {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .statsScopeBarCell {
+    flex: 1 1 calc(50% - 4px);
+    max-width: none;
+    min-height: 50px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.03);
+  }
+
+  .statsScopeBarCell + .statsScopeBarCell::before {
+    display: none;
+  }
+
+  .statsScopeBarCell--scope {
+    flex: 0 0 auto;
+    background: transparent;
+  }
+
+  .statsScopeBarCell--scope .statsScopeBarText {
+    display: flex;
+  }
+
+  .statsScopeBarCell--level {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    background: transparent;
+  }
+
+  .statsScopeBarCell.is-active::after {
+    left: 10px;
+    right: 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .statsScopeBarCell--scope,
+  .statsScopeBarCell--level {
+    min-height: 40px;
+    padding: 4px 6px;
+  }
+
+  .statsScopeBarCell--scope .statsScopeBarCaption {
+    display: none;
+  }
+
+  .statsScopeBarLevelBtn {
+    padding: 6px 9px;
+    font-size: 10px;
+  }
+}
