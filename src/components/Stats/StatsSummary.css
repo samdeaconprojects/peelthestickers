@@ -2045,3 +2045,53 @@ button.ssCompareLeadSide:focus-visible {
 .ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetaColumn {
   top: 0;
 }
+
+/* The lead, every stat column and the meta columns share the grid's three
+   rows (header, A, B), so A's count lines up with A's values and B's with B's
+   whatever their heights. */
+.ssCard--compare .ssSharedSummaryGrid--current {
+  grid-template-rows: auto auto auto;
+  row-gap: 4px;
+}
+
+.ssCard--compare .ssSharedSummaryGrid--current .ssCompareLead,
+.ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetricColumn {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-items: start;
+  align-content: stretch;
+  gap: 0;
+}
+
+.ssCard--compare .ssSharedSummaryGrid--current .ssCompareLead {
+  justify-content: stretch;
+  position: relative;
+  top: 6px;
+  padding: 8px 6px 6px;
+}
+
+/* Lift each label a touch so its count reads level with its group's times. */
+.ssCard--compare .ssCompareLeadSide {
+  position: relative;
+  top: -8px;
+}
+
+.ssCard--compare .ssCompareLeadSide + .ssCompareLeadSide {
+  top: -4px;
+}
+
+/* Room between A's row and B's, in every column alike. */
+.ssCard--compare .ssCompareLeadSide + .ssCompareLeadSide,
+.ssCard--compare .ssCompareMetricSide + .ssCompareMetricSide {
+  margin-top: 16px;
+}
+
+.ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetaColumn,
+.ssCard--compare .ssSharedSummaryGrid--current .ssSharedSummarySpacer {
+  grid-row: span 3;
+}
+
+.ssCard--compare .ssCompareMetricColumn .ssCompareMetricStack {
+  display: contents;
+}

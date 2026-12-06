@@ -2341,6 +2341,8 @@ export const StatsSummaryCompare = React.memo(function StatsSummaryCompare({
           style={{ "--ss-shared-grid-columns": gridTemplateColumns }}
         >
           <div className="ssSharedSummaryLead ssCompareLead">
+            {/* Fills the header row, so A sits beside A's values and B beside B's. */}
+            <div className="ssCompareLeadHeader" aria-hidden="true" />
             <CompareLeadSide
               letter="A"
               view={viewA}
