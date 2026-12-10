@@ -170,6 +170,37 @@
   white-space: nowrap;
 }
 
+/* Megaminx: one line per U move, lined up as a left-aligned block */
+.scramble-click-target .scramble-text.scramble-text--megaminx {
+  text-align: left;
+  width: fit-content;
+  /* breathing room between the block and the arrows either side */
+  margin-left: 14px;
+  margin-right: 14px;
+}
+
+/* The megaminx block is narrower than the full-width box small screens
+   give the scramble, so keep the box (and the arrows beside it) hugging
+   the text at every width. */
+.scramble-container.scramble-container--megaminx {
+  width: fit-content !important;
+}
+
+.scramble-container--megaminx .scramble-content {
+  flex: 0 1 auto;
+  width: fit-content;
+}
+
+.scramble-container--megaminx .scramble-click-target {
+  display: inline-block;
+  width: auto;
+}
+
+.scramble-text--megaminx .scramble-line {
+  display: block;
+  white-space: nowrap;
+}
+
 .scramble-copy-indicator {
   position: absolute;
   top: calc(100% + 8px);

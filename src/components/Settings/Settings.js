@@ -1388,6 +1388,21 @@ function Settings({
             </div>
 
             <div className="setting-item">
+              <label>Megaminx View:</label>
+              <SettingsChoice
+                value={settings.megaminxSvgView === "top" ? "top" : "front"}
+                onChange={(e) =>
+                  updateSettings({
+                    megaminxSvgView: e.target.value === "top" ? "top" : "front",
+                  })
+                }
+              >
+                <option value="front">Front (F facing you)</option>
+                <option value="top">Top down (U facing you)</option>
+              </SettingsChoice>
+            </div>
+
+            <div className="setting-item">
               <label>Best Time Matrix Puzzle Icons</label>
               <SettingsChoice
                 value={settings.matrixPuzzleSvgStyle || "color"}

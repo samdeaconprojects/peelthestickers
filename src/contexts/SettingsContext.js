@@ -64,6 +64,10 @@ function normalizeHomePuzzleSvgView(rawValue) {
   return raw === "net" ? "net" : "3d";
 }
 
+function normalizeMegaminxSvgView(rawValue) {
+  return String(rawValue || "").trim().toLowerCase() === "top" ? "top" : "front";
+}
+
 function normalizeTimeListColumns(rawValue) {
   const raw = String(rawValue || "").trim().toLowerCase();
   if (raw === "5" || raw === "12") return raw;
@@ -244,6 +248,8 @@ export const defaultSettings = {
   smartCubeModels: {},
   navigationArrowStyle: "scramble",
   homePuzzleSvgView: "3d",
+  // Megaminx preview: "front" (F faces you, U on top) or "top" (U faces you).
+  megaminxSvgView: "front",
   showAddSolveButton: true,
   hideAutomaticHomeTags: false,
   playerBarTagFields: ["CubeModel"],
@@ -357,6 +363,7 @@ function mergeSettings(input) {
     cubeColors: normalizeCubeColors(safe.cubeColors),
     navigationArrowStyle,
     homePuzzleSvgView: normalizeHomePuzzleSvgView(safe.homePuzzleSvgView),
+    megaminxSvgView: normalizeMegaminxSvgView(safe.megaminxSvgView),
     scrambleMode,
     timerSize,
     timerFont,

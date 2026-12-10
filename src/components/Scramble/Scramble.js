@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import "./Scramble.css";
 import { useSettings } from "../../contexts/SettingsContext";
 import { nextFixDisplay } from "../../smart/scrambleGuide";
@@ -135,9 +135,75 @@ function Scramble({
     return text.split(/\s+/).filter(Boolean);
   }, [scramble, currentEvent]);
 
+  // Megaminx lines (one per U move) never wrap: shrink the font until the
+  // widest line fits the space the scramble box is given.
+  const isMegaminx = currentEvent === "MEGAMINX";
+  const textRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return undefined;
+    if (!isMegaminx) {
+      el.style.removeProperty("--scramble-fit");
+      return undefined;
+    }
+    // The room is the click box around the text (it shrinks to fit between
+    // the arrows); the text itself sizes to its longest line.
+    const roomFor = (node) => {
+      const box = node.parentElement;
+      if (!box) return node.clientWidth;
+      const cs = window.getComputedStyle(box);
+      const own = window.getComputedStyle(node);
+      return (
+        box.clientWidth -
+        (parseFloat(cs.paddingLeft) || 0) -
+        (parseFloat(cs.paddingRight) || 0) -
+        (parseFloat(own.marginLeft) || 0) -
+        (parseFloat(own.marginRight) || 0)
+      );
+    };
+    // Shrinking the text can shrink the box around it too, so measure and
+    // shrink again until no line overflows.
+    const shrinkFrom = (startScale) => {
+      let scale = startScale;
+      for (let pass = 0; pass < 6; pass++) {
+        el.style.setProperty("--scramble-fit", String(scale));
+        const natural = el.scrollWidth;
+        const room = roomFor(el);
+        if (natural <= room + 1 || natural <= 0) return;
+        scale = Math.max(0.4, scale * (room / natural) * 0.99);
+      }
+    };
+    // full refit (room may have grown): start again from full size
+    const fit = () => shrinkFrom(1);
+    // the box got squeezed after fitting: only shrink further
+    const recheck = () => {
+      if (el.scrollWidth > roomFor(el) + 1) {
+        const current = parseFloat(el.style.getPropertyValue("--scramble-fit")) || 1;
+        shrinkFrom(current);
+      }
+    };
+    fit();
+    const container = el.closest(".scramble-container")?.parentElement;
+    const hasRO = typeof ResizeObserver !== "undefined";
+    const outer = hasRO ? new ResizeObserver(fit) : null;
+    const inner = hasRO ? new ResizeObserver(recheck) : null;
+    if (outer && container) outer.observe(container);
+    if (inner) {
+      inner.observe(el);
+      if (el.parentElement) inner.observe(el.parentElement);
+    }
+    window.addEventListener("resize", fit);
+    document.fonts?.ready?.then(fit).catch(() => {});
+    return () => {
+      outer?.disconnect();
+      inner?.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [isMegaminx, scramble, scrambleProgress, scrambleFix]);
+
   return (
     <div
-      className="scramble-container"
+      className={`scramble-container${isMegaminx ? " scramble-container--megaminx" : ""}`}
       style={{
         "--scramble-prev-shift-x": controlLayout.prevShiftX,
         "--scramble-next-shift-x": controlLayout.nextShiftX,
@@ -183,10 +249,16 @@ function Scramble({
           title="Copy scramble"
         >
           <div
-            className={`scramble-text ${isSingleLineEvent ? "scramble-text--single-line" : ""}`}
+            ref={textRef}
+            className={`scramble-text ${isSingleLineEvent ? "scramble-text--single-line" : ""}${
+              isMegaminx ? " scramble-text--megaminx" : ""
+            }`}
             style={{
-              fontSize: `calc(${fontSize}pt * var(--home-scramble-scale, 1))`,
-              maxWidth: `max(${maxWidth}%, var(--home-scramble-max-width, 0%))`,
+              fontSize: `calc(${fontSize}pt * var(--home-scramble-scale, 1) * var(--scramble-fit, 1))`,
+              // megaminx: bounded by the scramble box instead (see the fit above)
+              maxWidth: isMegaminx
+                ? "none"
+                : `max(${maxWidth}%, var(--home-scramble-max-width, 0%))`,
             }}
           >
             {tokens.length ? (
@@ -222,6 +294,11 @@ function Scramble({
                   // not yet finished.
                   const showFixHere = fix.length && !fixShown && !done;
                   if (showFixHere) fixShown = true;
+                  // Megaminx: each U / U' ends a scramble line.
+                  const lineBreakAfter =
+                    isMegaminx &&
+                    /^U'?$/.test(t) &&
+                    i < tokens.length - 1;
 
                   const tokenEl = (
                     <span
@@ -230,7 +307,7 @@ function Scramble({
                         opacity: done ? 0.35 : 1,
                         textDecoration: done ? "line-through" : "none",
                         transition: "opacity 120ms linear",
-                        marginRight: i === tokens.length - 1 ? 0 : 8,
+                        marginRight: i === tokens.length - 1 || lineBreakAfter ? 0 : 8,
                         whiteSpace: "nowrap",
                         display: "inline-block",
                       }}
@@ -238,10 +315,25 @@ function Scramble({
                       {t}
                     </span>
                   );
-                  return showFixHere ? [fixGroup(`fix-${i}`), tokenEl] : tokenEl;
+                  const parts = showFixHere ? [fixGroup(`fix-${i}`), tokenEl] : [tokenEl];
+                  return { parts, lineBreakAfter };
                 });
-                if (fix.length && !fixShown) out.push(fixGroup("fix-end"));
-                return out;
+                const tail = fix.length && !fixShown ? [fixGroup("fix-end")] : [];
+
+                if (!isMegaminx) {
+                  return [...out.flatMap((o) => o.parts), ...tail];
+                }
+                const lines = [[]];
+                out.forEach(({ parts, lineBreakAfter }) => {
+                  lines[lines.length - 1].push(...parts);
+                  if (lineBreakAfter) lines.push([]);
+                });
+                lines[lines.length - 1].push(...tail);
+                return lines.map((line, n) => (
+                  <div key={`line-${n}`} className="scramble-line">
+                    {line}
+                  </div>
+                ));
               })()
             ) : (
               scramble
