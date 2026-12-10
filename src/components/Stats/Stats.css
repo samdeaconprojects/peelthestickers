@@ -2606,6 +2606,24 @@ td:nth-child(13) {
   transform-origin: center;
 }
 
+/* Per-event touch-ups, matrix only. `translate`/`scale` compose with each
+   orientation's own `transform`, so they hold in both layouts. */
+/* the 7x7 art is drawn smaller, so it sat left of the other cubes' centre line */
+.statsEventMatrixEventIcon[data-event="777"] {
+  translate: 2.5px 0;
+}
+
+/* the clock, skewb and FTO art read small next to Mega/Pyra */
+.statsEventMatrixEventIcon[data-event="CLOCK"] {
+  scale: 1.65;
+  translate: 2px 2px;
+}
+
+.statsEventMatrixEventIcon[data-event="SKEWB"],
+.statsEventMatrixEventIcon[data-event="FTO"] {
+  scale: 1.2;
+}
+
 .statsEventMatrixEventHead small {
   color: rgba(255,255,255,0.58);
   font-size: 0.74rem;

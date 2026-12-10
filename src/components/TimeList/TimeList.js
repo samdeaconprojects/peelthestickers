@@ -184,6 +184,12 @@ const DEFAULT_NON_ROLLING_AUTO_COLS_BREAKPOINT_PX = 1100;
 const DEFAULT_COMPACT_HORIZONTAL_LARGE_MIN_WIDTH_PX = 0;
 
 const VERTICAL_PAGE_SIZE = 12;
+// Player bar row geometry (PlayerBar.css): 54px cells + 6px gap, a 66px ao12 end
+// cell, and the paging arrows sitting 32px outside each end of the row.
+const PLAYER_BAR_CELL_STEP_PX = 60;
+const PLAYER_BAR_END_CELL_PX = 66;
+const PLAYER_BAR_ARROWS_PX = 64;
+const PLAYER_BAR_MIN_COLS = 3;
 const MIN_VERTICAL_ROW_GAP_PX = 4;
 const MIN_VERTICAL_ROW_SCALE = 0.6;
 
@@ -379,6 +385,34 @@ function TimeList({
       ? 12
       : 5;
 
+  // Player bar: the row is fixed-width cells (PlayerBar.css), so show only as many
+  // solves as fit the middle column instead of spilling over the timer and tags.
+  const timeListContainerRef = useRef(null);
+  const [playerBarFitCols, setPlayerBarFitCols] = useState(12);
+  useLayoutEffect(() => {
+    const host = timeListContainerRef.current?.parentElement;
+    if (!inPlayerBar || !host) return undefined;
+
+    const measure = () => {
+      const width = host.clientWidth;
+      if (!width) return;
+      const fit = Math.floor(
+        (width - PLAYER_BAR_END_CELL_PX - PLAYER_BAR_ARROWS_PX) / PLAYER_BAR_CELL_STEP_PX
+      );
+      const next = Math.max(PLAYER_BAR_MIN_COLS, Math.min(12, fit));
+      setPlayerBarFitCols((prev) => (prev === next ? prev : next));
+    };
+
+    measure();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [inPlayerBar, hasSolves]);
+  const resolvedNonRollingColsPerRow = inPlayerBar
+    ? Math.min(nonRollingColsPerRow, playerBarFitCols)
+    : nonRollingColsPerRow;
+
   const nonRollingMaxRowsSetting = Number(settings?.nonRollingTimeListMaxRows);
   const nonRollingRowsToDisplay =
     nonRollingMaxRowsSetting === 1 ||
@@ -396,7 +430,7 @@ function TimeList({
     const handleResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener("resize", handleResize);
 
-    const resolvedColsPerRow =
+    const settingColsPerRow =
       forceFiveCols
         ? 5
         : nonRollingColsSetting === "12"
@@ -406,6 +440,9 @@ function TimeList({
         : window.innerWidth > nonRollingAutoColsBreakpointPx
         ? 12
         : 5;
+    const resolvedColsPerRow = inPlayerBar
+      ? Math.min(settingColsPerRow, playerBarFitCols)
+      : settingColsPerRow;
     const resolvedRowsToDisplay = inPlayerBar ? 1 : nonRollingRowsToDisplay;
     const totalRows = Math.ceil(solvesSafe.length / resolvedColsPerRow);
     setCurrentPage(Math.max(0, totalRows - resolvedRowsToDisplay));
@@ -418,6 +455,7 @@ function TimeList({
     nonRollingRowsToDisplay,
     nonRollingAutoColsBreakpointPx,
     solvesSafe.length,
+    playerBarFitCols,
   ]);
 
   useEffect(() => {
@@ -551,7 +589,7 @@ function TimeList({
       : windowWidth > horizontalAutoColsBreakpointPx
       ? 12
       : 5
-    : nonRollingColsPerRow;
+    : resolvedNonRollingColsPerRow;
   const rowsToDisplay = inPlayerBar ? 1 : isHorizontal ? rowsToShow : nonRollingRowsToDisplay;
   const homeCompactHorizontalStyle =
     !inPlayerBar &&
@@ -945,7 +983,7 @@ function TimeList({
 
   if (solvesSafe.length === 0 && (!sharedAverageMeta?.active || inPlayerBar)) {
     return (
-      <div className="time-list-container">
+      <div className="time-list-container" ref={timeListContainerRef}>
         <p>No solves available</p>
       </div>
     );
@@ -1308,7 +1346,11 @@ function TimeList({
   };
 
   return (
-    <div className="time-list-container" style={homeCompactHorizontalStyle || undefined}>
+    <div
+      className="time-list-container"
+      ref={timeListContainerRef}
+      style={homeCompactHorizontalStyle || undefined}
+    >
       <BulkSolveControls
         selectionCount={selection.selectionCount}
         clearSelection={selection.clearSelection}

@@ -229,6 +229,11 @@
   align-content: stretch;
 }
 
+/* Wraps the two meta columns; invisible to the grid until the narrow layout. */
+.ssSharedMetaGroup {
+  display: contents;
+}
+
 .ssSharedColumnTitle {
   font-size: 0.76rem;
   line-height: 1;
@@ -1721,6 +1726,39 @@
 @media (max-width: 1300px) {
   .ssSharedSummaryGrid {
     grid-template-columns: minmax(132px, 1fr) repeat(5, minmax(86px, 1fr));
+  }
+
+  /* Narrow: Mean | Med | SD | +2 Count | DNF Count | Sum in one line, full
+     width under the metric columns, instead of two stacked side columns. */
+  .ssSharedSummarySpacer:has(+ .ssSharedMetaGroup) {
+    display: none;
+  }
+
+  .ssSharedMetaGroup {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    row-gap: 6px;
+    padding: 6px 8px 8px;
+  }
+
+  .ssSharedMetaGroup .ssSharedMetricColumn--meta,
+  .ssSharedMetaGroup .ssSharedMetaStack {
+    display: contents;
+  }
+
+  .ssSharedMetaGroup .ssSharedMetaRow {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 0 14px;
+    border-left: 1px solid rgba(243, 244, 246, 0.16);
+  }
+
+  .ssSharedMetaGroup > :first-child .ssSharedMetaRow:first-child {
+    border-left: none;
   }
 
   .ssMetricGrid--current,

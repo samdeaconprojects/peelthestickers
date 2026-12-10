@@ -83,6 +83,8 @@ const ALL_SESSIONS = "__all_sessions__";
 const ALL_TIME_START_DAY = "1900-01-01";
 const DEFAULT_HEATMAP_PALETTE = "default";
 const PROFILE_PALETTE = "profile";
+// Not a stored palette: "follow the selected tag's color" in the Color picker.
+const TAG_PALETTE = "tag";
 const COMPARE_PALETTES = {
   "solid-teal": {
     label: "Pastel Teal",
@@ -1867,6 +1869,8 @@ function Stats({
     makeInitialScopeSessions(currentEvent, currentSession)
   );
   const [primaryPaletteKey, setPrimaryPaletteKey] = useState(DEFAULT_PRIMARY_PALETTE);
+  // A colored tag tints the charts until a palette is picked; then the palette wins.
+  const [primaryPaletteOverridesTag, setPrimaryPaletteOverridesTag] = useState(false);
   const [compareSelection, setCompareSelection] = useState(null);
   const [compareSessionMenuOpen, setCompareSessionMenuOpen] = useState(false);
   const [compareSessionSolves, setCompareSessionSolves] = useState([]);
@@ -2715,20 +2719,31 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       ),
     [baseCompareStyle?.primary, compareActiveTagEntries, compareEvent, tagColorCatalog]
   );
+  const compareUsesTagColor = !!compareTagAccentColor && !compareSelection?.paletteOverridesTag;
+  const primaryUsesTagColor = !!primaryTagAccentColor && !primaryPaletteOverridesTag;
   const compareStyle = useMemo(
     () =>
-      compareTagAccentColor
+      compareUsesTagColor
         ? buildTagSelectionSeriesStyle(compareTagAccentColor)
         : baseCompareStyle,
-    [baseCompareStyle, compareTagAccentColor]
+    [baseCompareStyle, compareTagAccentColor, compareUsesTagColor]
   );
   const primaryCompareStyle = useMemo(
     () =>
-      primaryTagAccentColor
+      primaryUsesTagColor
         ? buildTagSelectionSeriesStyle(primaryTagAccentColor)
         : basePrimaryCompareStyle,
-    [basePrimaryCompareStyle, primaryTagAccentColor]
+    [basePrimaryCompareStyle, primaryTagAccentColor, primaryUsesTagColor]
   );
+  // Clearing the colored tags drops the override, so the next tag tints again.
+  useEffect(() => {
+    if (!primaryTagAccentColor) setPrimaryPaletteOverridesTag(false);
+  }, [primaryTagAccentColor]);
+  useEffect(() => {
+    if (!compareTagAccentColor && compareSelection?.paletteOverridesTag) {
+      setCompareSelection((prev) => (prev ? { ...prev, paletteOverridesTag: false } : prev));
+    }
+  }, [compareSelection?.paletteOverridesTag, compareTagAccentColor]);
 
   const compareSessionsForEvent = useMemo(() => {
     if (!compareEvent || compareEvent === ALL_EVENTS) return [];
@@ -5205,6 +5220,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     setScopeSessions(makeInitialScopeSessions(promotedEvent, promotedSession));
     setTagFilterSelection(promotedTags);
     setPrimaryPaletteKey(promotedPaletteKey);
+    setPrimaryPaletteOverridesTag(!!compareSelection?.paletteOverridesTag);
     setDateFilterStart(promotedDateStart);
     setDateFilterEnd(promotedDateEnd);
     setSolvesPerPage(promotedSolvesPerPage);
@@ -6940,7 +6956,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const primarySummaryToneColor = summaryRivalTonesActive
     ? primaryAccentColor
     : statsViewMode === "standard"
-      ? primaryTagAccentColor
+      ? primaryTagAccentColor && !primaryUsesTagColor
+        ? primaryAccentColor
+        : primaryTagAccentColor
       : "";
 
   const compareSelectedTagSummaryLabel = useMemo(() => {
@@ -6963,15 +6981,17 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   }, [compareActiveTagEntries, safeTagConfig, tagColorCatalog, compareEvent, compareAccentColor, user]);
 
   const primaryPaletteLabel = useMemo(() => {
+    if (primaryUsesTagColor) return "Tag color";
     return paletteOptions.find((option) => option.value === primaryPaletteKey)?.label || "Default";
-  }, [paletteOptions, primaryPaletteKey]);
+  }, [paletteOptions, primaryPaletteKey, primaryUsesTagColor]);
 
   const comparePaletteLabel = useMemo(() => {
+    if (compareUsesTagColor) return "Tag color";
     return (
       paletteOptions.find((option) => option.value === (compareSelection?.paletteKey || DEFAULT_COMPARE_PALETTE))
         ?.label || "Default"
     );
-  }, [compareSelection?.paletteKey, paletteOptions]);
+  }, [compareSelection?.paletteKey, compareUsesTagColor, paletteOptions]);
 
   // Solves | Time view: a date window means Time, otherwise Solves (last N).
   // Multi scopes in the Solves view use the single-scope cards over the combined
@@ -8872,6 +8892,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     paletteValue,
     paletteLabel,
     onPaletteChange,
+    // The selected tag's color, when it has one: offered as "Tag color".
+    tagColor = "",
     accentColor,
     dateLabel,
     dateStartDay,
@@ -8970,7 +8992,12 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     const tagBarLabel = activeTagCount ? summarizeTagSelection(tagSelection, safeTagConfig) : "Any";
     const rangeBarLabel = rangeLabel || dateLabel || "—";
     const showRangeAsView = isMultiScope && !hasLevelToggle;
-    const paletteSwatch = getPaletteSwatch(paletteValue, profileChartStyle?.primary || accentColor);
+    const swatchFor = (value) =>
+      value === TAG_PALETTE ? tagColor : getPaletteSwatch(value, profileChartStyle?.primary || accentColor);
+    const paletteSwatch = swatchFor(paletteValue);
+    const scopePaletteOptions = tagColor
+      ? [{ value: TAG_PALETTE, label: "Tag color" }, ...paletteOptions]
+      : paletteOptions;
 
     const barCells = [
       {
@@ -9119,7 +9146,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         : indexFrame
         ? "Count back by solves, or pick a window of days"
         : "Pick a window of days",
-      color: "How this scope's charts are colored",
+      color: tagColor
+        ? "The selected tag's color tints the charts until you pick a palette"
+        : "How this scope's charts are colored",
     };
     const activePanelKey = isTagSection ? "tags" : scopeModalSection;
     const activeCell = barCells.find((cell) => cell.key === activePanelKey) || barCells[0];
@@ -9265,7 +9294,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
             {activePanelKey === "color" && typeof onPaletteChange === "function" && (
               <div className="statsScopePaletteGrid">
-                {paletteOptions.map((option) => {
+                {scopePaletteOptions.map((option) => {
                   const active = option.value === paletteValue;
                   return (
                     <button
@@ -9277,7 +9306,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     >
                       <span
                         className="statsScopePaletteSwatch"
-                        style={{ background: getPaletteSwatch(option.value, profileChartStyle?.primary || accentColor) }}
+                        style={{ background: swatchFor(option.value) }}
                         aria-hidden="true"
                       />
                       <span>{option.label}</span>
@@ -10208,11 +10237,19 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           void applyPrimaryTagSelection(next);
         },
         discoveredOptions: discoveredTagOptions,
-        paletteValue: compareSelection?.primaryPaletteKey ?? primaryPaletteKey,
+        paletteValue: primaryUsesTagColor
+          ? TAG_PALETTE
+          : compareSelection?.primaryPaletteKey ?? primaryPaletteKey,
         paletteLabel: primaryPaletteLabel,
+        tagColor: primaryTagAccentColor,
         onPaletteChange: showSolveCharts
           ? (value) => {
+              if (value === TAG_PALETTE) {
+                setPrimaryPaletteOverridesTag(false);
+                return;
+              }
               setPrimaryPaletteKey(value);
+              setPrimaryPaletteOverridesTag(true);
               setCompareSelection((prev) =>
                 prev ? { ...prev, primaryPaletteKey: value } : prev
               );
@@ -10272,10 +10309,16 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         onTagSelectionChange: (next) =>
           updateCompareSelection({ tags: sanitizeTagSelection(next) }),
         discoveredOptions: compareDiscoveredTagOptions,
-        paletteValue: compareSelection?.paletteKey || DEFAULT_COMPARE_PALETTE,
+        paletteValue: compareUsesTagColor
+          ? TAG_PALETTE
+          : compareSelection?.paletteKey || DEFAULT_COMPARE_PALETTE,
         paletteLabel: comparePaletteLabel,
+        tagColor: compareTagAccentColor,
         onPaletteChange: showSolveCharts
-          ? (value) => updateCompareSelection({ paletteKey: value })
+          ? (value) =>
+              value === TAG_PALETTE
+                ? updateCompareSelection({ paletteOverridesTag: false })
+                : updateCompareSelection({ paletteKey: value, paletteOverridesTag: true })
           : null,
         accentColor: compareAccentColor,
         dateLabel: compareDateFilterLabel,

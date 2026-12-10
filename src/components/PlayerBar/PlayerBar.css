@@ -630,7 +630,8 @@
 }
 
 .playerbar-timelist .TimeList tr {
-  grid-template-columns: repeat(12, 54px) 66px;
+  /* column count follows the space the middle column has (TimeList measures it) */
+  grid-template-columns: repeat(var(--timelist-cols, 12), 54px) 66px;
   justify-content: center;
   gap: 6px;
 }
@@ -671,7 +672,7 @@
   background-color: rgba(255, 0, 0, 0.1);
 }
 
-.playerbar-timelist .TimeList td:nth-child(13) {
+.playerbar-timelist .TimeList td:last-child {
   width: 66px;
   min-width: 66px;
   max-width: 66px;

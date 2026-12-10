@@ -265,8 +265,12 @@ function Post({
     </div>
   );
 
-  // Tags only render in the tall tile layout.
-  const tagChips = showTags && layout === "tall" ? getTileTagChips(solveList, tagSlots) : [];
+  // Tags render in the tall tile layout, and on averages in the regular layout too
+  // (the card's own "Show tags" toggle and tag slots decide which, if any).
+  const tagChips =
+    showTags && (layout === "tall" || solveList.length > 1)
+      ? getTileTagChips(solveList, tagSlots)
+      : [];
   const tagColors = tagChips.length
     ? getTagColorMapForEvent(user?.TagColorCatalog, event || "333")
     : {};
@@ -496,6 +500,9 @@ function Post({
             {averageSnapshot}
 
             {showMeta ? postMeta : null}
+
+            {/* small pills in the card's top-right corner: they take no layout space */}
+            {tagRow ? <div className="postTitleTags">{tagRow}</div> : null}
           </div>
         </>
       )}

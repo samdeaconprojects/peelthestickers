@@ -252,6 +252,72 @@
 
 .profileStatsItem--savedAverage .postAverageSnapshot {
   margin-right: 18px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The saved average card's width follows the profile layout (rail, editor), not
+   the viewport, so it reflows on its own width: first the title stacks into the
+   compact two-line label, then the solve boxes drop under the title. */
+.profileStatsItem--savedAverage {
+  container: savedAverage / inline-size;
+}
+
+/* (selectors carry the item class so they outrank the base title rules below) */
+@container savedAverage (min-width: 721px) and (max-width: 860px) {
+  .profileStatsItem--savedAverage .titleText {
+    align-items: center;
+  }
+
+  .profileStatsItem--savedAverage .titleTextLabel--average,
+  .profileStatsItem--savedAverage .titleTextSeparator {
+    display: none;
+  }
+
+  .profileStatsItem--savedAverage .titleTextLabelCompact {
+    display: inline-flex;
+    flex: 0 1 auto;
+  }
+}
+
+/* Stacked: full "3x3 Average of 5 - 6.87" title top left, solves underneath.
+   The title block keeps its shrink-to-fit width so the cube sizes as it does
+   side by side. Beats the viewport (max-width: 900px) compact-label rule too. */
+@container savedAverage (max-width: 720px) {
+  .profileStatsItem--savedAverage .post:not(.postTall) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .profileStatsItem--savedAverage .post:not(.postTall) .titleAndContent {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+
+  .profileStatsItem--savedAverage .titleText {
+    align-items: baseline;
+  }
+
+  .profileStatsItem--savedAverage .titleTextLabel--average {
+    display: inline;
+  }
+
+  .profileStatsItem--savedAverage .titleTextSeparator {
+    display: inline;
+  }
+
+  .profileStatsItem--savedAverage .titleTextLabelCompact {
+    display: none;
+  }
+
+  .profileStatsItem--savedAverage .post:not(.postTall) .postAverageSnapshot {
+    width: min(480px, calc(100% - 28px));
+    margin: 0 14px 14px;
+  }
+
+  .profileStatsItem--savedAverage .post:not(.postTall) .postAverageSnapshotGrid {
+    justify-content: start;
+  }
 }
 
 /* Tall saved solve/average tile: the grid row is stretched by a taller neighbour.
@@ -375,6 +441,56 @@
 
 .postTagChip.tagHomeChip:hover {
   transform: none;
+}
+
+/* Regular (wide) average card: small pills in the card's top-right corner.
+   Absolutely placed so the card's layout is the same with or without tags. */
+.post:has(> .postTitleTags) {
+  position: relative;
+}
+
+.postTitleTags {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.postTitleTags .postTagRow.tagHomeSummary {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+
+.postTitleTags .postTagChip.tagHomeChip {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 20px;
+  padding: 0 8px;
+  gap: 5px;
+  border-width: 1px;
+  border-radius: 6px;
+  box-shadow: none;
+  opacity: 0.75;
+}
+
+.postTitleTags .postTagChip .tagHomeChipValue {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.postTitleTags .postTagChip .tagHomeChipIconWrap,
+.postTitleTags .postTagChip .tagHomeChipIcon {
+  width: 10px;
+  height: 10px;
+  flex-basis: 10px;
 }
 
 /* Compact version of the home chip for the tile's tag column. */

@@ -274,6 +274,7 @@ export default function AllEventsTimeMatrix({
                         className={`statsEventMatrixEventIcon ${
                           isNxNStyleEvent(item.event) ? "is-nxn" : "is-other"
                         }`}
+                        data-event={getPuzzleIconEvent(item.event)}
                         aria-hidden="true"
                       >
                         <PuzzleSVG
@@ -339,6 +340,7 @@ export default function AllEventsTimeMatrix({
                       className={`statsEventMatrixEventIcon ${
                         isNxNStyleEvent(item.event) ? "is-nxn" : "is-other"
                       }`}
+                      data-event={getPuzzleIconEvent(item.event)}
                       aria-hidden="true"
                     >
                       <PuzzleSVG

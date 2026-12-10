@@ -1172,8 +1172,12 @@ function SharedSummaryGrid({
         );
       })}
       <div className="ssSharedSummarySpacer" aria-hidden="true" />
-      <SharedMetaColumn rows={metaRows} />
-      <SharedMetaColumn rows={extraRows} />
+      {/* display: contents when wide (two grid columns, as before); on a narrow
+          screen it becomes one line of every meta stat under the metrics */}
+      <div className="ssSharedMetaGroup">
+        <SharedMetaColumn rows={metaRows} />
+        <SharedMetaColumn rows={extraRows} />
+      </div>
     </div>
   );
 }
