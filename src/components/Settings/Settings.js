@@ -1388,6 +1388,21 @@ function Settings({
             </div>
 
             <div className="setting-item">
+              <label>Phone Navigation:</label>
+              <SettingsChoice
+                value={settings.mobileNavStyle === "menu" ? "menu" : "bar"}
+                onChange={(e) =>
+                  updateSettings({
+                    mobileNavStyle: e.target.value === "menu" ? "menu" : "bar",
+                  })
+                }
+              >
+                <option value="bar">Icons in top row</option>
+                <option value="menu">Menu button</option>
+              </SettingsChoice>
+            </div>
+
+            <div className="setting-item">
               <label>Megaminx View:</label>
               <SettingsChoice
                 value={settings.megaminxSvgView === "top" ? "top" : "front"}

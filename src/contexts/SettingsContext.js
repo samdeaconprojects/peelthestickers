@@ -68,6 +68,11 @@ function normalizeMegaminxSvgView(rawValue) {
   return String(rawValue || "").trim().toLowerCase() === "top" ? "top" : "front";
 }
 
+// Phone navigation: "bar" (icon row across the top) or "menu" (hamburger + drawer).
+function normalizeMobileNavStyle(rawValue) {
+  return String(rawValue || "").trim().toLowerCase() === "menu" ? "menu" : "bar";
+}
+
 function normalizeTimeListColumns(rawValue) {
   const raw = String(rawValue || "").trim().toLowerCase();
   if (raw === "5" || raw === "12") return raw;
@@ -250,6 +255,8 @@ export const defaultSettings = {
   homePuzzleSvgView: "3d",
   // Megaminx preview: "front" (F faces you, U on top) or "top" (U faces you).
   megaminxSvgView: "front",
+  // Phones: "bar" (nav icons across the top) or "menu" (hamburger drawer).
+  mobileNavStyle: "bar",
   showAddSolveButton: true,
   hideAutomaticHomeTags: false,
   playerBarTagFields: ["CubeModel"],
@@ -364,6 +371,7 @@ function mergeSettings(input) {
     navigationArrowStyle,
     homePuzzleSvgView: normalizeHomePuzzleSvgView(safe.homePuzzleSvgView),
     megaminxSvgView: normalizeMegaminxSvgView(safe.megaminxSvgView),
+    mobileNavStyle: normalizeMobileNavStyle(safe.mobileNavStyle),
     scrambleMode,
     timerSize,
     timerFont,

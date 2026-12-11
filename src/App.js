@@ -8374,6 +8374,14 @@ function App() {
                 <div className={`home-screen ${isSharedHomeView ? "home-screen--shared" : ""}`}>
                   <div className="scramble-select-container">
                     <div className="left-slot-auth">
+                      <Navigation
+                        placement="inline"
+                        isSignedIn={isSignedIn}
+                        handleSettingsClick={() => setShowSettingsPopup(true)}
+                        user={user}
+                        dbStatus={dbStatus}
+                        isAdmin={isAdmin}
+                      />
                       <NameTag
                         isSignedIn={isSignedIn}
                         user={user}
@@ -8480,6 +8488,7 @@ function App() {
                             }}
                           >
                             <div
+                              className="event-hud-selector-row"
                               style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -8512,6 +8521,7 @@ function App() {
                           </div>
 
                           <div
+                            className="event-hud-mode-pills"
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => e.stopPropagation()}
                             style={{

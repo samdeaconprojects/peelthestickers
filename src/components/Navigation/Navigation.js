@@ -10,6 +10,7 @@ import settingsIcon from '../../assets/SettingsOrange.svg';
 import PTSStatusLogo from './PTSStatusLogo';
 import useOnlineStatus from '../../hooks/useOnlineStatus';
 import { hexToRgbString } from '../../utils/colorUtils';
+import { useSettings } from '../../contexts/SettingsContext';
 
 // Paused nav-profile cube experiment. Keeping this here commented out so we can
 // bring it back later without losing the in-progress implementation.
@@ -84,21 +85,40 @@ function Navigation({
   user,
   dbStatus,
   isAdmin = false,
+  isSignedIn = false,
+  // "sidebar": the app-level nav. "inline": the copy the timer page puts in its
+  // header row when phones use the icons-in-the-header style.
+  placement = 'sidebar',
 }) {
   const location = useLocation();
   const isProfilePage = location.pathname === '/profile' || location.pathname.startsWith('/profile/');
   const isStatsPage = location.pathname === '/stats';
   const isSocialPage = location.pathname === '/social';
+  const isHomePage = location.pathname === '/';
+  const isInline = placement === 'inline';
   const profileColor = user?.Color || user?.color || '#2EC4B6';
 
-  // Phones: the sidebar becomes a slide-in drawer opened from a floating menu button.
-  const isMobileLayout = useIsMobileLayout();
+  // Phones: by default the nav icons sit in the page's top row ("bar") — inside the
+  // timer header on the timer page, a plain row above the page elsewhere. The
+  // "menu" setting keeps the slide-in drawer opened from a floating menu button.
+  const isPhoneLayout = useIsMobileLayout();
+  const mobileNavStyle = useSettings()?.settings?.mobileNavStyle === 'menu' ? 'menu' : 'bar';
+  const isMobileBar = isPhoneLayout && mobileNavStyle === 'bar';
+  // "Mobile layout" below means the drawer; the bar is the sidebar restyled by CSS.
+  const isMobileLayout = isPhoneLayout && !isMobileBar;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = () => setDrawerOpen(false);
 
   useEffect(() => {
     setDrawerOpen(false);
   }, [location.pathname, isMobileLayout]);
+
+  // Lets page CSS reserve room for the top bar (and drop the menu-button gap).
+  useEffect(() => {
+    if (isInline || typeof document === 'undefined') return undefined;
+    document.body.classList.toggle('pts-mobile-nav-bar', isMobileBar);
+    return () => document.body.classList.remove('pts-mobile-nav-bar');
+  }, [isMobileBar, isInline]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -111,9 +131,14 @@ function Navigation({
 
   const isOnline = useOnlineStatus();
 
+  // The timer page shows the inline copy in its header instead of this one.
+  if (isInline ? !isMobileBar : isMobileBar && isHomePage) return null;
+
   const navClassName = [
     'Navigation',
     isMobileLayout ? 'Navigation--mobile' : '',
+    isMobileBar ? 'Navigation--mobile-bar' : '',
+    isInline ? 'Navigation--inline' : '',
     isMobileLayout && drawerOpen ? 'is-open' : '',
   ]
     .filter(Boolean)
@@ -155,6 +180,8 @@ function Navigation({
       </Link>
 
       <ul>
+        {/* Signed out, the timer header's Sign in button stands in for Profile. */}
+        {isInline && !isSignedIn ? null : (
         <li>
           <NavItem
             to="/profile"
@@ -183,6 +210,7 @@ function Navigation({
             />
           </NavItem>
         </li>
+        )}
 
         <li>
           <NavItem

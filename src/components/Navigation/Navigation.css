@@ -652,6 +652,149 @@
     background: transparent;
   }
 
+  /* ---- Header icons ("Icons in the top row" phone navigation) ----
+     The sidebar's own markup laid out as one compact row with no surface of its
+     own: inside the timer header's left slot on the timer page, a plain row at
+     the top of every other page. */
+  .Navigation.Navigation--mobile-bar {
+    position: static;
+    width: auto;
+    min-width: 0;
+    height: 40px;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+  }
+
+  /* Other pages: a row above the page, inset like the page content and spread
+     across the full width (no cube beside it here). */
+  .Navigation.Navigation--mobile-bar:not(.Navigation--inline) {
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 0;
+    height: calc(env(safe-area-inset-top, 0px) + 56px);
+    box-sizing: border-box;
+    justify-content: space-between;
+  }
+
+  .Navigation--mobile-bar ul,
+  .Navigation--mobile-bar .bottom-icons {
+    display: contents;
+  }
+
+  .Navigation--mobile-bar li,
+  .Navigation--mobile-bar .nav-logo-link,
+  .Navigation--mobile-bar .bottom-icons > a,
+  .Navigation--mobile-bar .bottom-icons > .settings-button {
+    position: relative;
+    flex: 0 1 32px;
+    min-width: 24px;
+    height: 40px;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .Navigation--mobile-bar li > a,
+  .Navigation--mobile-bar li > .nav-item-current {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  .Navigation--mobile-bar .pts-status-logo {
+    width: 30px;
+    height: 30px;
+    margin: 0;
+  }
+
+  .Navigation--mobile-bar .nav-icon {
+    width: 24px;
+    min-height: 0;
+    height: 100%;
+    padding-bottom: 0;
+  }
+
+  .Navigation--mobile-bar .nav-icon:hover {
+    transform: none;
+  }
+
+  .Navigation--mobile-bar .profile,
+  .Navigation--mobile-bar .stats,
+  .Navigation--mobile-bar .social,
+  .Navigation--mobile-bar .settings {
+    max-width: 24px;
+    margin: 0;
+  }
+
+  .Navigation--mobile-bar .profile-icon-mask {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* The active dot sits just under the icon. */
+  .Navigation--mobile-bar .nav-icon--active::after {
+    bottom: 0;
+    width: 5px;
+    height: 5px;
+  }
+
+  /* Same icon sizes everywhere: spread across the timer header beside the cube,
+     or across the full width on other pages. */
+  .Navigation--mobile-bar li,
+  .Navigation--mobile-bar .nav-logo-link,
+  .Navigation--mobile-bar .bottom-icons > a,
+  .Navigation--mobile-bar .bottom-icons > .settings-button {
+    flex: 0 0 auto;
+    min-width: 32px;
+    height: 48px;
+  }
+
+  .Navigation--mobile-bar .pts-status-logo {
+    width: 36px;
+    height: 36px;
+  }
+
+  .Navigation--mobile-bar .nav-icon {
+    width: 26px;
+  }
+
+  .Navigation--mobile-bar .profile,
+  .Navigation--mobile-bar .stats,
+  .Navigation--mobile-bar .social,
+  .Navigation--mobile-bar .settings {
+    max-width: 26px;
+  }
+
+  .Navigation--mobile-bar .profile-icon-mask {
+    width: 26px;
+    height: 26px;
+  }
+
+  .Navigation--mobile-bar .nav-admin-link {
+    width: auto;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .Navigation--mobile-bar .nav-admin-link svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .Navigation--mobile-bar .settings-button {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+  }
+
   @keyframes navBackdropIn {
     from {
       opacity: 0;
