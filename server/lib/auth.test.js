@@ -15,6 +15,7 @@ const {
   buildAuthMiddleware,
   userIDParamGuard,
   requireAdmin,
+  startsWithIgnoreCase,
 } = require("./auth");
 
 function fakeRes() {
@@ -162,4 +163,60 @@ test(":userID guard: own data always, others only for public GETs", () => {
     guard({ auth: { userID: "root", isAdmin: true }, method: "DELETE", originalUrl: "/api/solve/bob/x" }, "bob").nextCalled,
     true
   );
+});
+
+// Express routes match case-insensitively, so /api/Conversations/bob reaches
+// the conversations handler. The guard must refuse it the same way.
+test(":userID guard: other capitalisations of private routes are still refused", () => {
+  const me = { userID: "sam", isAdmin: false };
+  for (const url of [
+    "/api/Conversations/bob",
+    "/API/CONVERSATIONS/bob",
+    "/api/GROUPS/bob",
+    "/api/importjobs/bob",
+    "/api/IMPORTJOBS/bob/j1",
+    "/api/Notifications/Stream/bob?token=x",
+  ]) {
+    const res = fakeRes();
+    let nextCalled = false;
+    userIDParamGuard({ auth: me, method: "GET", originalUrl: url }, res, () => (nextCalled = true), "bob");
+    assert.equal(nextCalled, false, url);
+    assert.equal(res.statusCode, 403, url);
+  }
+});
+
+test("startsWithIgnoreCase", () => {
+  assert.equal(startsWithIgnoreCase("/api/Solves/Bob", "/api/solves/"), true);
+  assert.equal(startsWithIgnoreCase("/api/solvesLastN/bob", "/api/solves/"), false);
+  assert.equal(startsWithIgnoreCase("/api", "/api/solves/"), false);
+  assert.equal(startsWithIgnoreCase(undefined, "/api/"), false);
+});
+
+// End to end through real Express routing, which is where the case mismatch
+// came from: a mixed-case path must not reach another user's private route.
+test("express: mixed-case paths cannot read another user's private routes", async () => {
+  const express = require("express");
+  const app = express();
+  app.use(express.json());
+  app.use("/api", buildAuthMiddleware());
+  app.param("userID", userIDParamGuard);
+  for (const route of ["/api/conversations/:userID", "/api/groups/:userID", "/api/importJobs/:userID"]) {
+    app.get(route, (req, res) => res.json({ userID: req.params.userID }));
+  }
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const headers = { authorization: `Bearer ${signToken("sam")}` };
+    for (const path of ["/api/conversations/bob", "/api/Conversations/bob", "/API/GROUPS/bob", "/api/importjobs/bob"]) {
+      const res = await fetch(base + path, { headers });
+      assert.equal(res.status, 403, path);
+    }
+    // The owner still gets their own data whatever the casing.
+    const own = await fetch(`${base}/api/Conversations/sam`, { headers });
+    assert.equal(own.status, 200);
+  } finally {
+    server.close();
+  }
 });

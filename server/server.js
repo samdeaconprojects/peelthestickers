@@ -94,6 +94,7 @@ const {
   signToken,
   buildAuthMiddleware,
   userIDParamGuard,
+  startsWithIgnoreCase,
   requireAdmin,
 } = require("./lib/auth");
 const {
@@ -6382,7 +6383,7 @@ app.param("userID", userIDParamGuard);
 
 // Session/event list changes and WCA imports reach the user's other devices once the
 // request succeeds (see publishSolveSync). Solve routes publish from their handlers.
-const SESSIONS_SYNC_ROUTES = [/^\/api\/session(\/|$)/, /^\/api\/customEvent(\/|$)/];
+const SESSIONS_SYNC_ROUTES = [/^\/api\/session(\/|$)/i, /^\/api\/customEvent(\/|$)/i];
 app.use("/api", (req, res, next) => {
   if (req.method === "GET") return next();
   const url = `/api${req.path}`;
@@ -6457,7 +6458,8 @@ async function canViewSection(req, ownerID, section) {
 app.use("/api", async (req, res, next) => {
   if (req.method !== "GET") return next();
   const url = `/api${req.path}`;
-  const match = SECTION_GET_PREFIXES.find(([prefix]) => url.startsWith(prefix));
+  // Case-insensitive like Express's routing, or /api/Solves/<user> skips this.
+  const match = SECTION_GET_PREFIXES.find(([prefix]) => startsWithIgnoreCase(url, prefix));
   if (!match) return next();
 
   const [prefix, section] = match;

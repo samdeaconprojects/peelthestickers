@@ -202,7 +202,7 @@ function continueWithAuth(req, res, next, verified) {
 
 // Mutating routes with a :userID param where the param is the *target* user,
 // not the actor, so another user may legitimately call them.
-const USERID_PARAM_TARGET_ROUTES = [/^\/api\/postComments\//];
+const USERID_PARAM_TARGET_ROUTES = [/^\/api\/postComments\//i];
 
 // GET routes with a :userID param that expose private data and so must be the
 // caller's own. Other GETs (profile, posts, sessions, solves, stats) are
@@ -215,6 +215,14 @@ const PRIVATE_GET_PREFIXES = [
   "/api/groups/",
 ];
 
+// Express matches routes case-insensitively (/api/Conversations/x reaches
+// /api/conversations/:userID), so every URL-prefix check that gates access must
+// ignore case too, or a different capitalisation walks past it.
+function startsWithIgnoreCase(value, prefix) {
+  const str = String(value || "");
+  return str.length >= prefix.length && str.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase();
+}
+
 // Installed via app.param("userID", ...) so it runs for every route that has a
 // :userID segment, before the handler.
 function userIDParamGuard(req, res, next, value) {
@@ -225,7 +233,7 @@ function userIDParamGuard(req, res, next, value) {
 
   const originalUrl = String(req.originalUrl || req.path || "");
   if (req.method === "GET") {
-    const isPrivate = PRIVATE_GET_PREFIXES.some((prefix) => originalUrl.startsWith(prefix));
+    const isPrivate = PRIVATE_GET_PREFIXES.some((prefix) => startsWithIgnoreCase(originalUrl, prefix));
     if (!isPrivate) return next();
   } else if (USERID_PARAM_TARGET_ROUTES.some((re) => re.test(originalUrl))) {
     return next();
@@ -254,6 +262,7 @@ module.exports = {
   buildAuthMiddleware,
   userIDParamGuard,
   requireAdmin,
+  startsWithIgnoreCase,
   // exported for tests
   ACTOR_BODY_FIELDS,
   PRIVATE_GET_PREFIXES,
