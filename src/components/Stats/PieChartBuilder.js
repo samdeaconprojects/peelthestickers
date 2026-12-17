@@ -297,8 +297,10 @@ const PieChartBuilder = ({
 
     if (isHovered) hoveredShape = { pathData, fill };
 
-    const handleSelect = () => {
+    const handleSelect = (event) => {
       if (!interactive || typeof onSliceClick !== "function") return;
+      // A slice click is its own action: don't let it also open the card it sits in.
+      event?.stopPropagation?.();
       onSliceClick(entry.solves, entry);
     };
 
@@ -558,8 +560,9 @@ const PieChartBuilder = ({
                   setHoveredSlice(null);
                   onSliceLeave?.(callout.entry, callout.index);
                 }}
-                onClick={() => {
+                onClick={(event) => {
                   if (!interactive || typeof onSliceClick !== "function") return;
+                  event.stopPropagation();
                   onSliceClick(callout.entry.solves, callout.entry);
                 }}
                 style={{
@@ -663,8 +666,9 @@ const PieChartBuilder = ({
                 "--pie-legend-accent": legendColor,
                 "--pie-legend-bar-width": `${Math.max(percent, 6)}%`,
               }}
-              onClick={() => {
+              onClick={(event) => {
                 if (!interactive || typeof onSliceClick !== "function") return;
+                event.stopPropagation();
                 onSliceClick(entry.solves, entry);
               }}
               onMouseEnter={() => setHoveredSlice(index)}

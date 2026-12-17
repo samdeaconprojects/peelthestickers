@@ -1,0 +1,281 @@
+.strict-avg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: white;
+}
+
+.strict-avg button {
+  /* App.css dims every <button> to 50% */
+  opacity: 1;
+}
+
+.strict-avg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.strict-avg-segmented {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.strict-avg-segmented button {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 7px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.strict-avg-segmented button:last-child {
+  border-right: 0;
+}
+
+.strict-avg-segmented button.is-active {
+  background: color-mix(in srgb, var(--strict-avg-accent) 28%, transparent);
+}
+
+.strict-avg-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.strict-avg-threshold input {
+  width: 70px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.25);
+  color: white;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.strict-avg-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  opacity: 0.85;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.strict-avg-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  flex: 1 1 260px;
+  min-width: 0;
+  margin-left: auto;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.strict-avg-stat b {
+  color: white;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.strict-avg-stat:first-child b {
+  margin-left: 0;
+  margin-right: 4px;
+}
+
+.strict-avg-divider {
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.strict-avg-sub {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-bottom: 1px dashed transparent;
+}
+
+.strict-avg-sub:hover {
+  color: rgba(255, 255, 255, 0.9);
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+}
+
+.strict-avg-sub.is-active,
+.strict-avg-sub.is-active b {
+  color: var(--strict-avg-accent);
+}
+
+.strict-avg-sub.is-active {
+  border-bottom-color: var(--strict-avg-accent);
+}
+
+.strict-avg-sub-pct {
+  margin-left: 4px;
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+
+.strict-avg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strict-avg-row {
+  display: grid;
+  grid-template-columns: 92px 86px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.strict-avg-row.is-hit {
+  border-color: color-mix(in srgb, var(--strict-avg-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--strict-avg-accent) 9%, transparent);
+}
+
+.strict-avg-row.is-best .strict-avg-value {
+  color: #00e676;
+}
+
+.strict-avg-row--progress {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.strict-avg-range {
+  font-size: 0.84rem;
+  font-weight: 700;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.strict-avg-value {
+  font-size: 1.15rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.strict-avg-row.is-hit .strict-avg-value {
+  color: var(--strict-avg-accent);
+}
+
+.strict-avg-row.is-hit.is-best .strict-avg-value {
+  color: #00e676;
+}
+
+.strict-avg-solves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+}
+
+.strict-avg-solve {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.88);
+  padding: 2px 4px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.strict-avg-solve:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.strict-avg-solve.is-trimmed {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.strict-avg-date {
+  font-size: 0.8rem;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+.strict-avg-empty {
+  padding: 18px;
+  text-align: center;
+  opacity: 0.6;
+}
+
+@media (max-width: 700px) {
+  .strict-avg-summary {
+    margin-left: 0;
+  }
+
+  .strict-avg-row {
+    grid-template-columns: 72px 1fr auto;
+    gap: 4px 10px;
+  }
+
+  .strict-avg-solves {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+}
+
+/* Time Items layout: one strict window per row of tiles. */
+.strict-avg-items.timelist-rows-view--3 .timelist-row {
+  grid-template-columns: repeat(3, 1fr) auto;
+  max-width: 520px;
+}
+
+.strict-items-row .timelist-row-average-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.strict-items-row.is-best .timelist-row-average-value {
+  color: #00e676;
+}
+
+.strict-items-row.is-hit .timelist-row-average {
+  background: color-mix(in srgb, var(--strict-avg-accent) 22%, transparent);
+}
+
+.strict-avg-items.has-threshold .strict-items-row.is-miss {
+  opacity: 0.42;
+}
+
+.strict-items-row.is-progress {
+  opacity: 0.55;
+}
+
+.strict-items-row.is-progress .timelist-row-average {
+  border-style: dashed !important;
+}
+
+/* The Strict switch lights up in the profile color when on. */
+.time-table-strict-toggle.active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--time-table-profile-color, #2ec4b6) 22%, transparent);
+  border-color: var(--time-table-profile-color, #2ec4b6);
+}

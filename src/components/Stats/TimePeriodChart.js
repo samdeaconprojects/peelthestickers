@@ -340,6 +340,49 @@ function buildHourlyBars(daySolves, colorMode) {
   };
 }
 
+// Gaps longer than this are breaks, not time spent solving.
+const ACTIVE_GAP_MS = 10 * 60 * 1000;
+
+// Solving pace: solves per hour counted only across the stretches you were
+// actually at the cube (gaps over ACTIVE_GAP_MS split those stretches), plus
+// the busiest single clock hour (a real date + hour, not an hour-of-day sum).
+export function buildSolvePace(solves) {
+  const times = (Array.isArray(solves) ? solves : [])
+    .map((solve) => parseSolveDate(solve)?.getTime())
+    .filter((t) => Number.isFinite(t))
+    .sort((a, b) => a - b);
+
+  let activeMs = 0;
+  let intervals = 0;
+  for (let i = 1; i < times.length; i += 1) {
+    const gap = times[i] - times[i - 1];
+    if (gap > 0 && gap <= ACTIVE_GAP_MS) {
+      activeMs += gap;
+      intervals += 1;
+    }
+  }
+
+  const clockHours = new Map();
+  for (const t of times) {
+    const d = new Date(t);
+    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}`;
+    const entry = clockHours.get(key) || { count: 0, start: t };
+    entry.count += 1;
+    clockHours.set(key, entry);
+  }
+  let busiest = null;
+  for (const entry of clockHours.values()) {
+    if (!busiest || entry.count > busiest.count) busiest = entry;
+  }
+
+  return {
+    perHour: activeMs > 0 && intervals >= 4 ? (intervals / activeMs) * 3600000 : null,
+    activeHours: activeMs / 3600000,
+    busiestHourCount: busiest?.count ?? 0,
+    busiestHourStart: busiest ? new Date(busiest.start) : null,
+  };
+}
+
 function buildHourDomain(daySolves, scaleToActiveHours) {
   if (!scaleToActiveHours) {
     return {
@@ -497,7 +540,14 @@ function TimePeriodChart({
         segments,
       };
     });
-  const peakHourCount = chartMode === "hour-bars" ? hourlyBars.maxTotal : timeline.maxStack;
+  const pace = useMemo(() => buildSolvePace(solves), [solves]);
+  const busiestHourTitle = pace.busiestHourStart
+    ? `Most solves in one clock hour: ${pace.busiestHourStart.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })}, ${formatHourLabel(pace.busiestHourStart.getHours())}`
+    : "";
 
   const yTicks = useMemo(() => {
     if (chartMode !== "hour-bars" || !hourlyBars.maxTotal) return [];
@@ -528,8 +578,19 @@ function TimePeriodChart({
         </div>
         <div className="tpcStats">
           <span><b>{timeline.totalSolves.toLocaleString()}</b> solves</span>
-          <span><b>{timeline.activeHours}</b> active hrs</span>
-          <span><b>{peakHourCount}</b> peak/hr</span>
+          {pace.perHour != null ? (
+            <span
+              title={`Solves per hour while solving: breaks over 10 min are left out (${pace.activeHours.toFixed(1)} h of solving)`}
+            >
+              <b>{Math.round(pace.perHour).toLocaleString()}</b> solves/hr
+            </span>
+          ) : null}
+          {pace.activeHours > 0 ? (
+            <span title="Time spent solving, with breaks over 10 min left out">
+              <b>{pace.activeHours < 10 ? pace.activeHours.toFixed(1) : Math.round(pace.activeHours).toLocaleString()}</b> h solving
+            </span>
+          ) : null}
+          <span title={busiestHourTitle}><b>{pace.busiestHourCount.toLocaleString()}</b> best hour</span>
         </div>
       </div>
 

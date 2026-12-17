@@ -7,6 +7,7 @@ import Detail from "../Detail/Detail";
 import useSolveSelection from "../../hooks/useSolveSelection";
 import useBulkSolveActions from "../../hooks/useBulkSolveActions";
 import BulkSolveControls from "../SolveBulk/BulkSolveControls";
+import StrictAverageList from "./StrictAverageList";
 import { normalizeEventCode } from "../SolveBulk/solveBulkUtils";
 import { useSettings } from "../../contexts/SettingsContext";
 import {
@@ -255,6 +256,7 @@ const TimeTable = ({
   preserveInputOrder = false,
   highlightTrimmedSolves = false,
   showSolveAverages = true,
+  enableStrictView = false,
   containerClassName = "",
   renderSolveFooter = null,
   solveIndexOffset = null,
@@ -271,6 +273,9 @@ const TimeTable = ({
     .includes("averageDetailEmbeddedTable");
 
   const [displayMode, setDisplayMode] = useState(initialDisplayMode);
+  // Strict is a lens over either layout, never the default.
+  const [strictView, setStrictView] = useState(false);
+  const showStrict = enableStrictView && strictView;
   const [sortBy, setSortBy] = useState(initialSortBy);
   const [dateSortDirection, setDateSortDirection] = useState(
     initialSortBy === "date" ? initialSortDirection : DEFAULT_SORT_DIRECTION.date
@@ -597,6 +602,69 @@ const TimeTable = ({
     setSelectedSolve({ ...solve, userID: user?.UserID });
   };
 
+  // Strict blocks start at the oldest solve in view, so a 100-solve view is
+  // exactly 20 Ao5s; chunks are labelled with the real session solve numbers.
+  const limitedStartOffset = loadedCount - totalDisplayed;
+  const strictDisplayNumberOf = (solve, chronoIndex) =>
+    getSolveDisplayNumber(
+      solve,
+      limitedStartOffset + chronoIndex + 1,
+      preserveInputOrder,
+      solveIndexOffset
+    );
+
+  // One strict window as a Time Items row: its solves as tiles (dropped ones
+  // dashed, colored best -> worst within the window) and its average tile.
+  const renderStrictItemsRow = (row) => {
+    const rankMap = buildRank01Map(
+      row.solves.map((solve, idx) => ({ key: idx, time: getSolveMs(solve) }))
+    );
+    return (
+      <div
+        key={row.key}
+        className={`timelist-row-wrap strict-items-row${row.inProgress ? " is-progress" : ""}${
+          row.hit ? " is-hit" : ""
+        }${row.miss ? " is-miss" : ""}${row.isBest ? " is-best" : ""}`}
+      >
+        <div className="timelist-row">
+          {row.solves.map((solve, i) => {
+            const perfClass = getPerfClassByRank01(rankMap[i]);
+            const side = row.trimmedSide[i];
+            return (
+              <div key={i} className="timelist-row-cell-wrap">
+                <button
+                  type="button"
+                  className={`timelist-row-cell TimeItem ${perfClass} ${
+                    side === "low" ? "dashed-border-min" : ""
+                  } ${side === "high" ? "dashed-border-max" : ""}`.trim()}
+                  style={buildPerfBorderStyle(perfClass, seriesStyle, side ? "dashed" : "solid")}
+                  onClick={() => handleSolvePrimaryAction(solve)}
+                  title={formatDateTime(solve?.datetime)}
+                >
+                  {formatTime(solve?.time, false, solve?.penalty)}
+                </button>
+                <div className="timelist-row-cell-index">{row.displayNumbers[i]}</div>
+              </div>
+            );
+          })}
+          {Array.from({ length: Math.max(0, row.size - row.solves.length) }, (_, i) => (
+            <div key={`pad-${i}`} className="timelist-row-cell-wrap" aria-hidden="true" />
+          ))}
+          <div
+            className="timelist-row-average"
+            style={{
+              borderColor: resolvedProfileColor,
+              boxShadow: `inset 0 0 0 1px ${resolvedProfileColor}33`,
+            }}
+          >
+            <span className="timelist-row-average-label">{row.inProgress ? "PARTIAL" : "AVG"}</span>
+            <span className="timelist-row-average-value">{row.averageLabel}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const onSolveClick = (e, solve, solveIndex) => {
     const handledAsSelection = selection.handleSelectionClick(e, solveIndex);
     if (handledAsSelection) return;
@@ -684,7 +752,23 @@ const TimeTable = ({
           >
             Table
           </button>
+
         </div>
+
+        {enableStrictView && (
+          <div className="time-table-toolbar-group">
+            <button
+              type="button"
+              className={`time-table-toggle time-table-strict-toggle ${showStrict ? "active" : ""}`}
+              style={{ "--time-table-profile-color": resolvedProfileColor }}
+              aria-pressed={showStrict}
+              onClick={() => setStrictView((v) => !v)}
+              title="Strict averages: non-overlapping 1-5, 6-10, ... with sub-X counts"
+            >
+              Strict
+            </button>
+          </div>
+        )}
 
         <div className="time-table-toolbar-group">
           <button
@@ -733,7 +817,7 @@ const TimeTable = ({
           ))}
         </div>
 
-        {displayMode === "items" && (
+        {displayMode === "items" && !showStrict && (
           <div className="time-table-toolbar-group">
             <button
               type="button"
@@ -755,7 +839,19 @@ const TimeTable = ({
       </div>
       )}
 
-      {displayMode === "table" ? (
+      {showStrict ? (
+        <StrictAverageList
+          layout={displayMode === "table" ? "table" : "items"}
+          renderItemsRow={renderStrictItemsRow}
+          solves={limitedSolves}
+          displayNumberOf={strictDisplayNumberOf}
+          eventKey={String(eventKey || currentEvent || "")}
+          sortBy={sortBy}
+          sortDirection={sortDirection}
+          onSolveOpen={handleSolvePrimaryAction}
+          profileColor={resolvedProfileColor}
+        />
+      ) : displayMode === "table" ? (
         <div className="time-items-view">
           {tableRows.map((solve, index) => {
             const ms = getSolveMs(solve);
@@ -1093,6 +1189,7 @@ TimeTable.propTypes = {
   showToolbar: PropTypes.bool,
   showBulkControls: PropTypes.bool,
   initialDisplayMode: PropTypes.oneOf(["items", "table"]),
+  enableStrictView: PropTypes.bool,
   initialSortBy: PropTypes.oneOf(["date", "time"]),
   initialSortDirection: PropTypes.oneOf(["asc", "desc"]),
   initialItemRowSize: PropTypes.oneOf([5, 12]),

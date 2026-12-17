@@ -514,10 +514,22 @@
 }
 
 .ssTimeAllEventsBreakdownChart {
+  position: relative;
   width: 100%;
   min-width: 0;
   min-height: 168px;
   height: 168px;
+}
+
+/* "Reset chart" after a slice was clicked away: top-right, over the ring
+   corner (the legend takes the left side here). */
+.ssTimeAllEventsBreakdownChart .ssTimeAllEventsReset {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  height: 22px;
+  font-size: 10px;
 }
 
 .ssTimeAllEventsBreakdownChart .pieChartRoot,

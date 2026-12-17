@@ -716,6 +716,26 @@ function StatsDateRangePicker({ startDay, endDay, accentColor = "#2EC4B6", onApp
     setDraftEnd("");
   }, [draftEnd, draftStart]);
 
+  // Clicking a month's name picks the whole month. Mid-pick (a start chosen,
+  // no end yet) or with Shift held, it stretches the range to cover the month.
+  const handleMonthPick = useCallback((monthDate, extend = false) => {
+    const monthStart = toIsoDayKey(startOfMonth(monthDate));
+    const monthEnd = toIsoDayKey(
+      new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0, 12)
+    );
+    if (!monthStart || !monthEnd) return;
+
+    const anchorStart = draftStart || "";
+    const anchorEnd = draftEnd || draftStart || "";
+    if ((extend || (draftStart && !draftEnd)) && anchorStart) {
+      setDraftStart(monthStart < anchorStart ? monthStart : anchorStart);
+      setDraftEnd(monthEnd > anchorEnd ? monthEnd : anchorEnd);
+      return;
+    }
+    setDraftStart(monthStart);
+    setDraftEnd(monthEnd);
+  }, [draftEnd, draftStart]);
+
   return (
     <div className="statsScopeDatePicker">
       <div className="statsScopeDatePresetRow">
@@ -773,12 +793,17 @@ function StatsDateRangePicker({ startDay, endDay, accentColor = "#2EC4B6", onApp
 
             return (
               <div key={monthKey} className="statsScopeCalendarCard">
-                <div className="statsScopeCalendarMonth">
+                <button
+                  type="button"
+                  className="statsScopeCalendarMonth"
+                  onClick={(event) => handleMonthPick(monthDate, event.shiftKey)}
+                  title="Select this whole month (Shift-click to add it to the range)"
+                >
                   {monthDate.toLocaleDateString(undefined, {
                     month: "long",
                     year: "numeric",
                   })}
-                </div>
+                </button>
                 <div className="statsScopeCalendarWeekdays">
                   {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => (
                     <span key={`${monthKey}-${label}`}>{label}</span>
@@ -5487,6 +5512,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   // single scope resizes its page, loading older solves when it needs more.
   // Either way an active date range is cleared first.
   const pendingIndexTargetRef = useRef(null);
+  // Bumped with each pick so the resize effect below always runs, even when
+  // nothing else re-renders (the ref alone doesn't trigger it).
+  const [indexTargetTick, setIndexTargetTick] = useState(0);
   const handleSetIndexFrame = useCallback(
     (n) => {
       const target = Math.max(1, Math.round(Number(n)) || DEFAULT_IN_VIEW);
@@ -5495,6 +5523,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         setMultiIndexCount(target);
       } else {
         pendingIndexTargetRef.current = target;
+        setIndexTargetTick((tick) => tick + 1);
       }
       if (hasActiveDateFilter) void applyPrimaryDateRange("", "");
       else if (statsViewMode !== "time") setCurrentPage(0);
@@ -5513,6 +5542,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     }
     void appendOlderSessionPages({ minSolveCount: target });
   }, [
+    indexTargetTick,
     activeStandardSolves.length,
     appendOlderSessionPages,
     hasActiveDateFilter,
@@ -5911,11 +5941,14 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       return;
     }
 
+    // Today is always the real current day, not the end of the window in view
+    // (a past week or month would otherwise jump to its last day).
     if (preset === "day") {
-      const applied = await applyPrimaryDateRange(timeNavAnchorDay, timeNavAnchorDay, {
+      const today = getTodayLocalDayKey();
+      const applied = await applyPrimaryDateRange(today, today, {
         requiresRawLoad: true,
       });
-      if (applied) setSelectedTimeDay(timeNavAnchorDay);
+      if (applied) setSelectedTimeDay(today);
       return;
     }
 
@@ -8388,6 +8421,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             eventKey={compareEnabled && tableCompareView === "compare" ? compareEvent : statsEvent}
             practiceMode={false}
             solveIndexOffset={compareEnabled && tableCompareView === "compare" ? compareSolveIndexOffset : tableSolveIndexOffset}
+            enableStrictView
             {...bulkTagEditorProps}
           />
         );
@@ -8631,11 +8665,32 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
   const canCompare = statsViewMode === "standard" && showSolveCharts;
 
-  const closeScopeModal = useCallback(() => {
+  // Custom "Last N" typed in the scope popup but not applied yet. Closing the
+  // popup with one pending asks first instead of silently dropping it.
+  const [indexDraftText, setIndexDraftText] = useState(null);
+  const [indexDraftAsk, setIndexDraftAsk] = useState(null); // null | "blur" | "close"
+  const indexDraftPendingRef = useRef(false);
+
+  const forceCloseScopeModal = useCallback(() => {
+    indexDraftPendingRef.current = false;
+    setIndexDraftText(null);
+    setIndexDraftAsk(null);
     setScopeModalState(null);
   }, []);
 
+  const closeScopeModal = useCallback(() => {
+    if (indexDraftPendingRef.current) {
+      setScopeModalSection("date");
+      setIndexDraftAsk("close");
+      return;
+    }
+    forceCloseScopeModal();
+  }, [forceCloseScopeModal]);
+
     const openScopeModal = useCallback((scopeKey, section = "event") => {
+    indexDraftPendingRef.current = false;
+    setIndexDraftText(null);
+    setIndexDraftAsk(null);
     setScopeModalState(scopeKey);
     setScopeModalSection(section);
   }, []);
@@ -8828,20 +8883,98 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             </button>
           );
         })}
-        <input
-          type="number"
-          min="1"
-          max="5000"
-          className="statsScopeIndexInput"
-          placeholder="N"
-          aria-label="Custom solve count"
-          defaultValue={INDEX_FRAME_PRESETS.includes(frame.n) ? "" : frame.n}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            const n = Math.round(Number(event.currentTarget.value));
-            if (n > 0) frame.onPick(Math.min(5000, n));
-          }}
-        />
+        {(() => {
+          const appliedText =
+            frame.active && !INDEX_FRAME_PRESETS.includes(frame.n) ? String(frame.n) : "";
+          const text = indexDraftText ?? appliedText;
+          const parsed = Math.min(5000, Math.round(Number(text)));
+          const pendingN =
+            indexDraftText != null &&
+            Number.isFinite(parsed) &&
+            parsed > 0 &&
+            !(frame.active && parsed === frame.n)
+              ? parsed
+              : null;
+          indexDraftPendingRef.current = pendingN != null;
+
+          const applyDraft = () => {
+            if (pendingN == null) return;
+            const closeAfter = indexDraftAsk === "close";
+            frame.onPick(pendingN);
+            indexDraftPendingRef.current = false;
+            setIndexDraftText(null);
+            setIndexDraftAsk(null);
+            if (closeAfter) forceCloseScopeModal();
+          };
+          const discardDraft = () => {
+            const closeAfter = indexDraftAsk === "close";
+            indexDraftPendingRef.current = false;
+            setIndexDraftText(null);
+            setIndexDraftAsk(null);
+            if (closeAfter) forceCloseScopeModal();
+          };
+          const isDraftControl = (node) => !!node?.closest?.("[data-index-draft-control]");
+
+          return (
+            <span className="statsScopeIndexCustom">
+              <input
+                type="number"
+                min="1"
+                max="5000"
+                className="statsScopeIndexInput"
+                placeholder="N"
+                aria-label="Custom solve count"
+                value={text}
+                onChange={(event) => {
+                  setIndexDraftText(event.target.value);
+                  setIndexDraftAsk(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    applyDraft();
+                  } else if (event.key === "Escape" && pendingN != null) {
+                    event.stopPropagation();
+                    event.nativeEvent?.stopImmediatePropagation?.();
+                    discardDraft();
+                  }
+                }}
+                onBlur={(event) => {
+                  if (pendingN != null && !isDraftControl(event.relatedTarget)) {
+                    setIndexDraftAsk((current) => current || "blur");
+                  }
+                }}
+              />
+              {pendingN != null && !indexDraftAsk ? (
+                <button
+                  type="button"
+                  data-index-draft-control
+                  className="statsScopeIndexApply"
+                  style={{ borderColor: accentColor, background: `${accentColor}22` }}
+                  onClick={applyDraft}
+                >
+                  Apply
+                </button>
+              ) : null}
+              {pendingN != null && indexDraftAsk ? (
+                <span className="statsScopeIndexAsk" role="alert" data-index-draft-control>
+                  <span>Apply Last {pendingN.toLocaleString()}?</span>
+                  <button
+                    type="button"
+                    className="statsScopeIndexApply"
+                    style={{ borderColor: accentColor, background: `${accentColor}22` }}
+                    onClick={applyDraft}
+                  >
+                    {indexDraftAsk === "close" ? "Apply & close" : "Apply"}
+                  </button>
+                  <button type="button" className="statsScopeIndexDiscard" onClick={discardDraft}>
+                    {indexDraftAsk === "close" ? "Discard & close" : "Discard"}
+                  </button>
+                </span>
+              ) : null}
+            </span>
+          );
+        })()}
       </div>
       {frame.isMulti ? (
         <div className="statsScopeMultiActions">
@@ -9637,6 +9770,49 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     };
   };
 
+  // Session | Everything: the page's overall level, its own control at the far
+  // left of the top bar, outside the scope row(s) it switches between.
+  const renderLevelToggle = ({ view, onViewChange, sessionViewLabel = "Session", accentColor }) => {
+    if (!view || typeof onViewChange !== "function") return null;
+    return (
+      <div
+        className="statsScopeLayoutToggle statsScopeLayoutToggle--standalone"
+        role="group"
+        aria-label="View by"
+        style={{ "--stats-scope-active-accent-strong": `${accentColor}66` }}
+      >
+        {[
+          {
+            value: "session",
+            label: sessionViewLabel,
+            title:
+              sessionViewLabel === "Session"
+                ? "Session view: one session, counted back by solves"
+                : "Sessions view: the selected events' latest solves together",
+          },
+          {
+            value: "overall",
+            label: "Everything",
+            title: "Everything view: every event side by side over a window of days",
+          },
+        ].map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`statsScopeLayoutBtn ${view === option.value ? "is-active" : ""}`}
+            aria-pressed={view === option.value}
+            title={option.title}
+            onClick={() => {
+              if (view !== option.value) onViewChange(option.value);
+            }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   const renderScopeRow = ({
     rowAccentColor = "rgba(255,255,255,0.22)",
     eventValue,
@@ -9651,10 +9827,6 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     // Primary row (no compare): multi-scope labels, the quick All-events hop,
     // and no tag button when several events are in scope.
     scopeLabels = null,
-    // Session | Overall level switch (primary row).
-    view = null,
-    onViewChange = null,
-    sessionViewLabel = "Session",
   }) => {
     const meta = getEventDisplayMeta(scopeLabels ? scopeLabels.iconEvent : eventValue);
     const eventLabel = scopeLabels ? scopeLabels.events : meta.label;
@@ -9696,40 +9868,6 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         {leadContent ? <div className="statsScopeLead">{leadContent}</div> : null}
 
         <div className="statsScopeSummary">
-          {/* Leads the row: which level (Session | Everything) is in view. */}
-          {view && typeof onViewChange === "function" ? (
-            <div className="statsScopeLayoutToggle" role="group" aria-label="View by">
-              {[
-                {
-                  value: "session",
-                  label: sessionViewLabel,
-                  title:
-                    sessionViewLabel === "Session"
-                      ? "Session view: one session, counted back by solves"
-                      : "Sessions view: the selected events' latest solves together",
-                },
-                {
-                  value: "overall",
-                  label: "Everything",
-                  title: "Everything view: every event side by side over a window of days",
-                },
-              ].map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`statsScopeLayoutBtn ${view === option.value ? "is-active" : ""}`}
-                  aria-pressed={view === option.value}
-                  title={option.title}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (view !== option.value) onViewChange(option.value);
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
           {puzzleEvent ? (
             <button
               type="button"
@@ -10085,6 +10223,14 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         <div
           className={`statsTopLeft ${statsViewMode === "standard" ? "statsTopLeft--standard" : "statsTopLeft--time"}`}
         >
+          {renderLevelToggle({
+            view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
+            onViewChange: handlePrimaryLevelChange,
+            // All events steps back into a single session; a picked group stays a group.
+            sessionViewLabel:
+              statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
+            accentColor: primaryAccentColor,
+          })}
           <div
             className={`statsCompareShell ${
               useSharedCompareRail ? "statsCompareShell--linked" : ""
@@ -10108,11 +10254,6 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 dateSummary: primaryDateSummary,
                 scopeModalKey: "primary",
                 scopeLabels: compareEnabled ? null : primaryScopeLabels,
-                view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
-                onViewChange: handlePrimaryLevelChange,
-                // All events steps back into a single session; a picked group stays a group.
-                sessionViewLabel:
-                  statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
               })}
 
               {compareEnabled &&
@@ -11002,6 +11143,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     eventKey={compareEnabled && tableCompareView === "compare" ? compareEvent : statsEvent}
                     practiceMode={false}
                     solveIndexOffset={compareEnabled && tableCompareView === "compare" ? compareSolveIndexOffset : tableSolveIndexOffset}
+                    enableStrictView
                     {...bulkTagEditorProps}
                   />
                 )}

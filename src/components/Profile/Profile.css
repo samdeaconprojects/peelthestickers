@@ -1987,6 +1987,196 @@
   }
 }
 
+/* Phones: keep picture + name on the left and the stat widgets on the right
+   in one row. Widgets are 3 columns of two-line boxes (title + sub on top,
+   value below) so the header stays short. Narrower screens stack the name
+   under the picture to keep room for the 3 columns. */
+@media (max-width: 640px) {
+  .profileHeader {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+    margin: -8px 2px 4px;
+  }
+
+  .profileAndName {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .profilePicture {
+    zoom: 0.68;
+    margin: 10px 14px 10px 0;
+    flex: 0 0 auto;
+  }
+
+  .profileNameAndUsername {
+    min-width: 0;
+  }
+
+  .profileIdentityRow {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .profileName {
+    font-size: 17pt;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .profileUsername {
+    font-size: 0.8rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .profileEditStatsButton {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+  }
+
+  .widgetBar {
+    flex: 1 1 auto;
+    max-width: 380px;
+    min-width: 0;
+    grid-template-columns: repeat(3, auto);
+    gap: 5px;
+  }
+
+  .widget {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+    padding: 3px 7px;
+    min-height: 0;
+    border-width: 1.5px;
+    border-radius: 7px;
+  }
+
+  .widgetLabel {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .widgetTitle,
+  .widgetSub {
+    font-size: 0.56rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .widgetTitle {
+    flex: 0 0 auto;
+  }
+
+  .widgetSub {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .widgetValue {
+    font-size: 0.74rem;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 575px) {
+  .profileHeader {
+    gap: 8px;
+  }
+
+  /* Name + handle sit under the picture so the 3 widget columns keep their
+     width; the edit-stats button moves beside the picture. */
+  .profileAndName {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 0 1 auto;
+  }
+
+  .profilePicture {
+    zoom: 0.62;
+    margin: 0 0 6px;
+  }
+
+  .profileNameAndUsername {
+    max-width: 100%;
+  }
+
+  .profileIdentityRow {
+    flex-wrap: wrap;
+  }
+
+  .profileHeaderActions:has(.profileEditStatsButton) {
+    position: absolute;
+    top: 0;
+    left: 64px;
+  }
+
+  .profileName {
+    font-size: 15pt;
+  }
+
+  .widgetBar {
+    flex: 1 0 auto;
+    max-width: none;
+  }
+}
+
+/* Narrowest phones: value and sub share the second line ("8  22 following")
+   so each widget column stays slim. */
+@media (max-width: 460px) {
+  .profileName {
+    font-size: 14pt;
+  }
+
+  .profileUsername {
+    font-size: 0.74rem;
+  }
+
+  .widgetBar {
+    gap: 4px;
+  }
+
+  .widget {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "title title"
+      "value sub";
+    column-gap: 4px;
+    align-items: baseline;
+    padding: 3px 4px;
+  }
+
+  .widgetLabel {
+    display: contents;
+  }
+
+  .widgetTitle {
+    grid-area: title;
+    font-size: 0.54rem;
+  }
+
+  .widgetSub {
+    grid-area: sub;
+    font-size: 0.54rem;
+  }
+
+  .widgetValue {
+    grid-area: value;
+    font-size: 0.7rem;
+  }
+}
+
 @media (max-width: 900px) {
   .titleText {
     align-items: center;
@@ -2351,4 +2541,10 @@
 
 .statsEditorProfileSettingsButton:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 370px) {
+  .profileName {
+    font-size: 12pt;
+  }
 }

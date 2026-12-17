@@ -12,7 +12,7 @@ function getSolveNote(solve) {
   return String(solve?.note ?? solve?.Note ?? "").trim();
 }
 
-function getAdjustedSolveTime(solve) {
+export function getAdjustedSolveTime(solve) {
   if (!solve) return "DNF";
   if (getPenalty(solve) === "DNF") return "DNF";
 
@@ -139,4 +139,92 @@ export function findBestStrictWindow(solves, size, kind = "ao") {
   }
 
   return best;
+}
+
+// Trimmed positions (indexes into `solves`) of a strict window, so a list can
+// show the counting/dropped solves the way WCA results do: "(8.12) 9.45 ...".
+// Returns position -> "low" | "high" (which end of the average dropped it).
+function getTrimmedSides(solves, kind) {
+  const out = {};
+  if (kind === "mo3") return out;
+  const adjusted = (Array.isArray(solves) ? solves : []).map(getAdjustedSolveTime);
+  const result = calculateAverage(adjusted, true);
+  const trimmed = result?.trimmedIndexes || {};
+  (trimmed.low || []).forEach((i) => {
+    out[i] = "low";
+  });
+  (trimmed.high || []).forEach((i) => {
+    out[i] = "high";
+  });
+  return out;
+}
+
+// Every non-overlapping window in order (oldest first), the view behind
+// "how many sub-X averages did I actually get". Chunks start at solves[0], so
+// they follow whatever range is in view. The trailing partial chunk comes back
+// separately as `inProgress`.
+export function buildStrictWindowList(solves, size, kind = "ao") {
+  const input = Array.isArray(solves) ? solves : [];
+  const n = Math.max(1, Number(size) || 0);
+
+  const windows = getStrictWindowCandidates(input, n)
+    .map((candidate) => {
+      const value = computeWindowValue(candidate.solves, kind);
+      return {
+        startIndex: candidate.startIndex,
+        solves: candidate.solves,
+        value: Number.isFinite(value) ? value : null,
+        isDnf: !Number.isFinite(value),
+        trimmedSide: getTrimmedSides(candidate.solves, kind),
+      };
+    })
+    .sort((a, b) => a.startIndex - b.startIndex);
+
+  // Solves after the last whole chunk of the plain (non-WCA-round) run.
+  const plainEnd = windows
+    .filter((w) => !(getSolveSource(w.solves[0]) === "WCA" && getSolveNote(w.solves[0])))
+    .reduce((end, w) => Math.max(end, w.startIndex + n), 0);
+  const tail = input
+    .slice(plainEnd)
+    .filter((solve) => !(getSolveSource(solve) === "WCA" && getSolveNote(solve)));
+
+  return {
+    windows,
+    inProgress: tail.length > 0 && tail.length < n ? { solves: tail, startIndex: plainEnd } : null,
+  };
+}
+
+// Count how many windows land under each threshold (ms). DNF windows never count.
+export function countStrictWindowsUnder(windows, thresholdsMs) {
+  const values = (Array.isArray(windows) ? windows : [])
+    .map((w) => w?.value)
+    .filter((v) => Number.isFinite(v));
+  return (Array.isArray(thresholdsMs) ? thresholdsMs : []).map((threshold) => ({
+    threshold,
+    count: values.filter((v) => v < threshold).length,
+  }));
+}
+
+// A short ladder of round "sub X" marks spanning best -> around the median,
+// stepped to suit the event's time scale (1s for 3x3, 5s for 4x4/5x5, ...).
+export function pickSubThresholds(windows, maxSteps = 6) {
+  const values = (Array.isArray(windows) ? windows : [])
+    .map((w) => w?.value)
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (!values.length) return [];
+
+  const best = values[0];
+  const median = values[Math.floor((values.length - 1) / 2)];
+  const step =
+    best < 2000 ? 250 : best < 30000 ? 1000 : best < 90000 ? 5000 : best < 300000 ? 15000 : 60000;
+
+  const out = [];
+  let mark = Math.floor(best / step) * step + step;
+  const end = Math.max(mark, Math.ceil(median / step) * step + step);
+  while (mark <= end && out.length < maxSteps) {
+    out.push(mark);
+    mark += step;
+  }
+  return out;
 }

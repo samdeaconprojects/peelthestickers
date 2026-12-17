@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { calculateAverage, formatTime } from "../TimeList/TimeUtils";
 import { findBestStrictWindow } from "../../utils/strictAverageUtils";
 import PieChartBuilder, { getPieSliceStrokeWidth } from "./PieChartBuilder";
@@ -1335,8 +1335,38 @@ function TimeViewAllEventsSummary({
         .filter((entry) => Number(entry?.value) > 0)
         .sort((a, b) => Number(b?.value || 0) - Number(a?.value || 0))
         // event codes ("333") -> names ("3x3"), same as the event matrix card
-        .map((entry) => ({ ...entry, label: formatEventLabel(entry?.label) }))
+        .map((entry, index) => ({
+          ...entry,
+          label: formatEventLabel(entry?.label),
+          // Rank by full data, so hiding a slice doesn't recolour the rest.
+          colorIndex: index,
+        }))
     : [];
+
+  // Clicking a slice hides it for now (like the other stats pies), never the
+  // last one; Reset brings them all back.
+  const [hiddenLabels, setHiddenLabels] = useState([]);
+  const labelKey = breakdownRows.map((entry) => entry.label).join("|");
+  useEffect(() => {
+    const labelSet = new Set(labelKey ? labelKey.split("|") : []);
+    setHiddenLabels((current) => {
+      const next = current.filter((label) => labelSet.has(label));
+      return next.length === current.length ? current : next;
+    });
+  }, [labelKey]);
+  const hiddenSet = new Set(hiddenLabels);
+  const visibleRows = hiddenSet.size
+    ? breakdownRows.filter((entry) => !hiddenSet.has(entry.label))
+    : breakdownRows;
+  const handleSliceClick = (_, entry) => {
+    const label = String(entry?.label || "");
+    if (!label) return;
+    setHiddenLabels((current) => {
+      if (current.includes(label)) return current;
+      const remaining = breakdownRows.filter((row) => !current.includes(row.label)).length;
+      return remaining <= 1 ? current : [...current, label];
+    });
+  };
 
   if (!view) {
     return (
@@ -1363,16 +1393,26 @@ function TimeViewAllEventsSummary({
 
       <div className="ssTimeAllEventsBreakdown">
         <div className="ssTimeAllEventsBreakdownChart">
+          {hiddenLabels.length > 0 && (
+            <button
+              type="button"
+              className="statsToggleBtn barChartToggleBtn pieChartResetButton ssTimeAllEventsReset"
+              onClick={() => setHiddenLabels([])}
+            >
+              Reset chart
+            </button>
+          )}
           <PieChartBuilder
             width="100%"
             height="100%"
-            data={breakdownRows}
+            data={visibleRows}
+            onSliceClick={handleSliceClick}
             legendValueMode="count-percent"
-            interactive={false}
+            interactive
             maxLegendItems={5}
             promoteHoveredOverflowItem
             reverseLayout
-            sliceStrokeWidth={getPieSliceStrokeWidth(breakdownRows.length)}
+            sliceStrokeWidth={getPieSliceStrokeWidth(visibleRows.length)}
             showInnerOutline
           />
         </div>
