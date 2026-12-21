@@ -234,6 +234,12 @@ export const defaultSettings = {
   cubeStopIdleMs: 5000,
   cubeShow3D: true,
   showSolveStepBar: true,
+  // Step bar labels outside the bar, per section (off: in-bar text + hover).
+  stepBarLabelCross: true,
+  stepBarLabelF2L: true,
+  stepBarLabelOLL: true,
+  stepBarLabelPLL: true,
+  stepBarLabelMoves: false,
   // Sticker + plastic colours for every cube the app draws (src/utils/cubeColors.js).
   cubeColors: DEFAULT_CUBE_COLORS,
 

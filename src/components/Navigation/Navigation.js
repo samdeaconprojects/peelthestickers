@@ -6,6 +6,10 @@ import './Navigation.css';
 import statsIcon from '../../assets/Stats.svg';
 import socialIcon from '../../assets/Social.svg';
 import profileIcon from '../../assets/Profile.svg';
+// Filled versions swap in for the current page's icon.
+import statsIconFilled from '../../assets/StatsFilled.svg';
+import socialIconFilled from '../../assets/SocialFilled.svg';
+import profileIconFilled from '../../assets/ProfileFilled.svg';
 import settingsIcon from '../../assets/SettingsOrange.svg';
 import PTSStatusLogo from './PTSStatusLogo';
 import useOnlineStatus from '../../hooks/useOnlineStatus';
@@ -199,15 +203,18 @@ function Navigation({
                 <img src={profileIcon} alt="Profile" className="profile" />
               )}
             */}
-            <span
-              className="profile profile-icon-mask"
-              role="img"
-              aria-label="Profile"
-              style={{
-                '--profile-icon-color': isProfilePage ? '#FFFFFF' : profileColor,
-                '--profile-icon-mask': `url(${profileIcon})`,
-              }}
-            />
+            {/* The glow goes on this wrapper: a mask clips its own element's drop-shadow. */}
+            <span className="profile-icon-glow">
+              <span
+                className="profile profile-icon-mask"
+                role="img"
+                aria-label="Profile"
+                style={{
+                  '--profile-icon-color': profileColor,
+                  '--profile-icon-mask': `url(${isProfilePage ? profileIconFilled : profileIcon})`,
+                }}
+              />
+            </span>
           </NavItem>
         </li>
         )}
@@ -221,7 +228,7 @@ function Navigation({
             activeClassName="nav-item-current--stats"
             activeDotColor="#F4C542"
           >
-            <img src={statsIcon} alt="Stats" className="stats" />
+            <img src={isStatsPage ? statsIconFilled : statsIcon} alt="Stats" className="stats" />
           </NavItem>
         </li>
 
@@ -234,7 +241,7 @@ function Navigation({
             activeClassName="nav-item-current--social"
             activeDotColor="#5DA9FF"
           >
-            <img src={socialIcon} alt="Social" className="social" />
+            <img src={isSocialPage ? socialIconFilled : socialIcon} alt="Social" className="social" />
           </NavItem>
         </li>
       </ul>

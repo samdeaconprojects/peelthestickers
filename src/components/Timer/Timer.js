@@ -1675,9 +1675,11 @@ function Timer({
   const showKeyboardOrGanOrCube =
     settings.timerInput === 'Keyboard' || forceKeyboardView || isGanMode || isCubeMode;
 
-  // Keep the Bluetooth connect controls in the gap between the scramble and the timer
-  // digits. Long scrambles (6x6/7x7) grow down into the timer area, so a fixed offset
-  // ends up overlapping the scramble text.
+  // Keep the Bluetooth connect controls beside the timer digits, to their left and
+  // centred on them, so they take no height of their own. When something on the left
+  // (the averages / time list column, the screen edge) leaves no room there, they go
+  // back to the gap between the scramble and the digits; long scrambles (6x6/7x7)
+  // grow down into the timer area, so that spot is measured too.
   const sideControlsRef = useRef(null);
   const timerTextRef = useRef(null);
   const hasSideControls = showGanControls || showCubeControls;
@@ -1695,7 +1697,7 @@ function Timer({
         const timerEl = timerTextRef.current;
         const scrambleEl = root.querySelector(".scramble-select-container .scramble-text");
         if (!timerEl || !scrambleEl) {
-          controls.classList.remove("gan-side-controls--measured");
+          controls.classList.remove("gan-side-controls--measured", "gan-side-controls--beside");
           return;
         }
         const wrapRect = wrap.getBoundingClientRect();
@@ -1706,6 +1708,37 @@ function Timer({
         const scrambleRect = scrambleEl.getBoundingClientRect();
         const scrambleBottom = scrambleRect.bottom;
         const h = controls.offsetHeight;
+        const w = controls.offsetWidth;
+
+        // The digits themselves (the element is wider than its text).
+        let textRect = timerRect;
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(timerEl);
+          const r = range.getBoundingClientRect();
+          if (r.width > 0) textRect = r;
+        } catch (_) {
+          // keep the element's box
+        }
+        const rootRect = (root === document ? document.documentElement : root).getBoundingClientRect();
+        const sideEl = root.querySelector(".home-timer-side");
+        const sideRect = sideEl ? sideEl.getBoundingClientRect() : null;
+        const leftLimit = Math.max(
+          rootRect.left + 8,
+          sideRect && sideRect.width > 0 ? sideRect.right + 12 : -Infinity
+        );
+        // Room for the status dot, which hangs off the button's right side.
+        const gapX = Math.max(28, fontSize * 0.12);
+        const besideLeft = textRect.left - gapX - w;
+        const digitsMid = digitsTop + (fontSize * 0.72) / 2;
+        if (besideLeft >= leftLimit && digitsMid - h / 2 > scrambleBottom) {
+          controls.style.setProperty("--gan-controls-top", `${Math.round(digitsMid - h / 2 - wrapRect.top)}px`);
+          controls.style.setProperty("--gan-controls-left", `${Math.round(besideLeft - wrapRect.left)}px`);
+          controls.classList.add("gan-side-controls--measured", "gan-side-controls--beside");
+          return;
+        }
+        controls.classList.remove("gan-side-controls--beside");
+
         const gap = 8;
         let top = (scrambleBottom + digitsTop) / 2 - h / 2;
         // Never above the scramble's bottom edge; if the gap is tight, hug the scramble.

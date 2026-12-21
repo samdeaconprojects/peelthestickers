@@ -390,6 +390,15 @@
   margin-top: 0;
 }
 
+/* Beside the digits (left of them, centred on their height): left is its own edge. */
+.gan-side-controls--beside {
+  transform: none;
+}
+
+.gan-side-controls--beside .gan-controls {
+  margin-bottom: 0;
+}
+
 /* Phone layout: centered timer, keypad that fits the screen width. */
 @media (max-width: 640px) {
   .manual-entry-container {

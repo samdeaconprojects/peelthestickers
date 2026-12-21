@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { STEP_BAR_LABEL_SETTINGS } from "../Timer/SolveStepBar";
 import "./Settings.css";
 import { useSettings } from "../../contexts/SettingsContext";
 import {
@@ -41,6 +42,70 @@ import {
 } from "../../utils/keybindings";
 import AccountEmailSettings from "../Account/AccountEmailSettings";
 import CubeColorSettings from "./CubeColorSettings";
+import TutorialGuide from "./TutorialGuide";
+import { PROFILE_EVENT_OPTIONS } from "../Onboarding/OnboardingModal";
+import settingsIcon from "../../assets/SettingsOrange.svg";
+
+// Quick-pick profile colours; "Custom" opens the full colour picker for anything else.
+const PROFILE_COLOR_PRESETS = [
+  { value: "#0E171D", label: "Default" },
+  { value: "#2EC4B6", label: "Teal" },
+  { value: "#50B6FF", label: "Sky" },
+  { value: "#22D3EE", label: "Cyan" },
+  { value: "#7C8CFF", label: "Indigo" },
+  { value: "#C084FC", label: "Purple" },
+  { value: "#FB7185", label: "Pink" },
+  { value: "#FF6B6B", label: "Red" },
+  { value: "#F2994A", label: "Orange" },
+  { value: "#F2C94C", label: "Yellow" },
+  { value: "#A3E635", label: "Lime" },
+  { value: "#6EE7B7", label: "Mint" },
+  { value: "#9CA3AF", label: "Gray" },
+  { value: "#FFFFFF", label: "White" },
+];
+
+function formatDateFounded(raw) {
+  if (!raw) return "—";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return String(raw);
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+
+function ProfileColorPicker({ value, onChange }) {
+  const current = String(value || "").toUpperCase();
+  const isPreset = PROFILE_COLOR_PRESETS.some((preset) => preset.value === current);
+  return (
+    <div className="profileColorPicker" role="radiogroup" aria-label="Profile colour">
+      {PROFILE_COLOR_PRESETS.map((preset) => (
+        <button
+          key={preset.value}
+          type="button"
+          role="radio"
+          aria-checked={current === preset.value}
+          aria-label={preset.label}
+          title={preset.label}
+          className={`profileColorSwatch${current === preset.value ? " is-selected" : ""}`}
+          style={{ background: preset.value }}
+          onClick={() => onChange(preset.value)}
+        />
+      ))}
+      <span
+        className={`profileColorSwatch profileColorSwatch--custom${!isPreset && current ? " is-selected" : ""}`}
+        title="Pick any colour"
+        style={!isPreset && current ? { background: current } : undefined}
+      >
+        <input
+          type="color"
+          value={/^#[0-9A-F]{6}$/.test(current) ? current.toLowerCase() : "#0e171d"}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label="Pick any colour"
+        />
+        {!isPreset && current ? null : <span aria-hidden="true">+</span>}
+      </span>
+      <span className="profileColorValue">{current || "—"}</span>
+    </div>
+  );
+}
 
 // Derived from the live trim rule rather than hardcoded, so the table shown to users can
 // never drift from what calculateAverage actually does. Mo3 is a straight mean.
@@ -634,6 +699,8 @@ function Settings({
   const [recomputeTagValue, setRecomputeTagValue] = useState("WCA");
   const [recomputeBusy, setRecomputeBusy] = useState(false);
   const [recomputeMessage, setRecomputeMessage] = useState("");
+  // null = closed; "" = open at the start; otherwise the chapter id to open at.
+  const [tutorialChapter, setTutorialChapter] = useState(null);
 
   const [profileData, setProfileData] = useState({
     Name: "",
@@ -1258,7 +1325,7 @@ function Settings({
     if (current) setActiveSectionId(current);
   };
 
-  const scrollToSection = (id, behavior = "smooth") => {
+  const scrollToSection = (id, behavior = "instant") => {
     const container = scrollContainerRef.current;
     const el = sectionRefs.current[id];
     if (!container || !el) return;
@@ -1269,7 +1336,7 @@ function Settings({
   // Opened from somewhere that wants a particular section (e.g. "Add email").
   useEffect(() => {
     if (!initialSection) return;
-    const id = setTimeout(() => scrollToSection(initialSection, "auto"), 0);
+    const id = setTimeout(() => scrollToSection(initialSection), 0);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSection]);
@@ -1280,7 +1347,29 @@ function Settings({
       onClick={(e) => e.target.className === "settingsPopup" && requestClose()}
     >
       <div className="settingsPopupContent" ref={scrollContainerRef} onScroll={handleSettingsScroll}>
-        <nav className="settingsTabs" aria-label="Settings sections">
+        <div className="settingsTabs">
+        <div className="settingsHeader">
+          <img src={settingsIcon} alt="" className="settingsHeader__icon" />
+          <span className="settingsHeader__title">Settings</span>
+          <button
+            type="button"
+            className="settingsGuideOpen"
+            onClick={() => setTutorialChapter("")}
+            title="Every page, every button, and what it does"
+          >
+            Guide
+          </button>
+          <button
+            type="button"
+            className="settingsCloseButton"
+            onClick={requestClose}
+            aria-label="Close settings"
+            title="Close (Esc)"
+          >
+            ×
+          </button>
+        </div>
+        <nav className="settingsTabs__list" aria-label="Settings sections">
           {visibleSettingsSections.map((section) => (
             <button
               key={section.id}
@@ -1293,6 +1382,7 @@ function Settings({
             </button>
           ))}
         </nav>
+        </div>
 
         <section className="settingsSection" id="settings-section-appearance" data-settings-section="appearance" ref={registerSection("appearance")}>
           <h2>Appearance</h2>
@@ -1699,6 +1789,34 @@ function Settings({
                     onChange={(e) => updateSettings({ showSolveStepBar: e.target.checked })}
                   />
                 </div>
+
+                {settings.showSolveStepBar !== false ? (
+                  <>
+                    <div className="settingsHintText">
+                      Step bar labels: each section switched on gets its own label
+                      outside the bar, lined to its segment. Switched off, the
+                      section keeps the text inside the bar, with the rest on hover.
+                    </div>
+                    {STEP_BAR_LABEL_SETTINGS.map(({ key, label }) => (
+                      <div className="setting-item" key={key}>
+                        <label>Label {label}</label>
+                        <input
+                          type="checkbox"
+                          checked={settings[key] !== false}
+                          onChange={(e) => updateSettings({ [key]: e.target.checked })}
+                        />
+                      </div>
+                    ))}
+                    <div className="setting-item">
+                      <label>Show Reconstruction (Moves) In Labels</label>
+                      <input
+                        type="checkbox"
+                        checked={settings.stepBarLabelMoves === true}
+                        onChange={(e) => updateSettings({ stepBarLabelMoves: e.target.checked })}
+                      />
+                    </div>
+                  </>
+                ) : null}
               </>
             )}
 
@@ -2399,19 +2517,31 @@ function Settings({
 
             <div className="setting-item">
               <label>Color:</label>
-              <input
-                type="color"
+              <ProfileColorPicker
                 value={profileData.Color}
-                onChange={(e) => handleProfileChange("Color", e.target.value)}
+                onChange={(color) => handleProfileChange("Color", color)}
               />
             </div>
 
             <div className="setting-item">
               <label>Profile Event:</label>
-              <input
-                value={profileData.ProfileEvent}
+              <select
+                value={String(profileData.ProfileEvent || "333").toUpperCase()}
                 onChange={(e) => handleProfileChange("ProfileEvent", e.target.value)}
-              />
+              >
+                {!PROFILE_EVENT_OPTIONS.some(
+                  (option) => option.value === String(profileData.ProfileEvent || "333").toUpperCase()
+                ) ? (
+                  <option value={String(profileData.ProfileEvent).toUpperCase()}>
+                    {profileData.ProfileEvent}
+                  </option>
+                ) : null}
+                {PROFILE_EVENT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="setting-item">
@@ -2432,10 +2562,9 @@ function Settings({
 
             <div className="setting-item">
               <label>Date Founded:</label>
-              <input
-                value={profileData.DateFounded}
-                onChange={(e) => handleProfileChange("DateFounded", e.target.value)}
-              />
+              <div className="settingsStaticValue" title="Set when your account was created">
+                {formatDateFounded(profileData.DateFounded)}
+              </div>
             </div>
 
             <div className="setting-item">
@@ -2868,6 +2997,10 @@ function Settings({
             </div>
           </div>
         </div>
+      )}
+
+      {tutorialChapter !== null && (
+        <TutorialGuide initialChapter={tutorialChapter} onClose={() => setTutorialChapter(null)} />
       )}
 
       {statusMessage && <div className="status-message">{statusMessage}</div>}

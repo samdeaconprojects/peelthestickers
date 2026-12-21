@@ -44,6 +44,9 @@ import SearchIcon from "../../assets/Search.svg";
 
 import SocialHomeIcon from "../../assets/SocialHome.svg";
 import SocialMessagesIcon from "../../assets/SocialMessages.svg";
+// Filled versions swap in for the selected tab, like the main nav icons.
+import SocialHomeIconFilled from "../../assets/SocialHomeFilled.svg";
+import SocialMessagesIconFilled from "../../assets/SocialMessagesFilled.svg";
 
 import { hexToRgbString } from "../../utils/colorUtils";
 import { buildTournament } from "../../utils/tournament";
@@ -2770,7 +2773,7 @@ function Social({
             aria-label="Activity"
             title="Activity"
           >
-            <img className="tabIcon" src={SocialHomeIcon} alt="" />
+            <img className="tabIcon" src={activeTab === 0 ? SocialHomeIconFilled : SocialHomeIcon} alt="" />
             {activeTab === 0 && <img className="tabDot" src={DotIcon} alt="" />}
           </button>
 
@@ -2786,7 +2789,7 @@ function Social({
             aria-label="Messages"
             title="Messages"
           >
-            <img className="tabIcon" src={SocialMessagesIcon} alt="" />
+            <img className="tabIcon" src={activeTab === 1 ? SocialMessagesIconFilled : SocialMessagesIcon} alt="" />
             {activeTab === 1 && <img className="tabDot" src={DotIcon} alt="" />}
           </button>
         </div>

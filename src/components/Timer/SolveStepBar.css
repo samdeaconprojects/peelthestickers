@@ -26,8 +26,8 @@
 .solveStepBar__track {
   display: flex;
   gap: 2px;
-  height: 22px;
-  border-radius: 6px;
+  height: 30px;
+  border-radius: 7px;
   overflow: hidden;
 }
 
@@ -37,9 +37,8 @@
   min-width: 3px;
   display: flex;
   cursor: pointer;
-  background: var(--ssb-step, var(--ssb-other));
   opacity: 0.9;
-  transition: opacity 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+  transition: opacity 120ms ease, filter 120ms ease;
 }
 
 .solveStepBar__seg--cross { --ssb-step: var(--ssb-cross); }
@@ -56,16 +55,41 @@
 .solveStepBar__seg.is-active,
 .solveStepBar__seg:hover {
   opacity: 1;
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+  /* An outline, painted over the filled execution part. */
+  outline: 1.5px solid rgba(255, 255, 255, 0.75);
+  outline-offset: -1.5px;
 }
 
+/* Recognition: an outline in the step's colour, its time inside. */
 .solveStepBar__rec {
+  position: relative;
   flex-basis: 0;
-  background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.32) 0 3px, transparent 3px 6px);
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 2px solid var(--ssb-step, var(--ssb-other));
+  border-right: none;
+  background: color-mix(in srgb, var(--ssb-step, var(--ssb-other)) 10%, transparent);
 }
 
+.solveStepBar__partTime {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ssb-step, var(--ssb-other));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Execution: filled, with its time (or the in-bar text) inside. */
 .solveStepBar__exe {
+  position: relative;
   flex-basis: 0;
+  min-width: 0;
+  background: var(--ssb-step, var(--ssb-other));
 }
 
 .solveStepBar__label {
@@ -76,7 +100,7 @@
   justify-content: center;
   gap: 5px;
   padding: 0 5px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   color: rgba(0, 0, 0, 0.8);
   white-space: nowrap;
@@ -116,6 +140,111 @@
   width: 8px;
   height: 8px;
   border-radius: 2px;
+}
+
+/* Outside labels: a row above and a row below the bar, each label placed by
+   translateX in one shared grid cell so the row is as tall as its tallest. */
+.solveStepBar__labels {
+  display: flex;
+  flex-direction: column;
+}
+
+.solveStepBar__labelRow {
+  display: grid;
+  min-height: 0;
+}
+
+.solveStepBar__labels--top .solveStepBar__labelRow { align-items: end; }
+.solveStepBar__labels--bottom .solveStepBar__labelRow { align-items: start; }
+
+.solveStepBar__callout {
+  grid-area: 1 / 1;
+  justify-self: start;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.solveStepBar__callout.is-active,
+.solveStepBar__callout:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.solveStepBar__calloutHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+/* Name in its step's colour (as on the bar), like the tag breakdown's labels. */
+.solveStepBar__calloutName {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ssb-step, var(--ssb-other));
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.solveStepBar__calloutCase {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.solveStepBar__calloutTime {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.solveStepBar__calloutMoves {
+  max-width: 200px;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+  white-space: normal;
+}
+
+.solveStepBar__leaders {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.solveStepBar__leader path {
+  fill: none;
+  stroke: var(--ssb-step, var(--ssb-other));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+.solveStepBar__leader circle {
+  fill: var(--ssb-step, var(--ssb-other));
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 1;
+}
+
+.solveStepBar__leader.is-active path {
+  stroke-width: 2.2;
+  opacity: 1;
+}
+
+.solveStepBar__callout,
+.solveStepBar__leader {
+  filter: none !important;
 }
 
 /* Hover card, above the bar so it never covers the time list below. */
@@ -171,6 +300,51 @@
   padding-left: 10px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+
+.solveStepBar__split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.solveStepBar__splitPart {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.solveStepBar__splitPart b {
+  color: #fff;
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.solveStepBar__splitPart small {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10.5px;
+}
+
+.solveStepBar__splitOp {
+  color: rgba(255, 255, 255, 0.45);
+  font-weight: 800;
+}
+
+.solveStepBar__splitKey {
+  width: 12px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.solveStepBar__splitKey--rec {
+  box-sizing: border-box;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  background: transparent;
 }
 
 .solveStepBar__cardRow {

@@ -565,37 +565,110 @@
     max-height: none;
   }
 
+  /* Sessions go first and stay pinned at the top of the scroll area, so
+     tapping an event visibly swaps the session chips right away instead of
+     updating a list below the fold. */
   .event-group--sessions {
-    position: static;
-    margin-top: 6px;
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 10px 12px;
     max-height: none;
     height: auto;
+    border-radius: 14px;
+    background:
+      linear-gradient(var(--theme-surface), var(--theme-surface)),
+      rgb(var(--player-bar-bg-rgb, 14, 23, 29));
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.35);
   }
 
   .event-group--sessions-scroll {
-    overflow-y: visible;
+    overflow-y: auto;
+    max-height: 28vh;
+  }
+
+  .event-group--sessions h4 {
+    padding-bottom: 6px;
+  }
+
+  .event-group--sessions .event-list--stacked {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .event-group--sessions .event-list--stacked .event-item {
+    width: auto;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  .event-group--sessions .event-selector-empty-state {
+    margin-top: 0;
   }
 
   .event-selector-footer {
     justify-content: flex-start;
   }
 
-  .event-gallery {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Three across: each six-puzzle row splits into two clean rows, and the
+     whole Main group fits on one phone screen under the pinned sessions. */
+  .event-group {
+    padding: 8px 2px;
   }
 
-  .event-card {
-    padding: 6px 9px;
+  .event-gallery,
+  .event-gallery--six,
+  .event-gallery--relay,
+  .event-gallery--auto {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
-  .event-card-title {
-    font-size: 13px;
+  .event-gallery-row + .event-gallery-row {
+    margin-top: 6px;
+  }
+
+  .event-card,
+  .event-gallery--compact .event-card {
+    min-height: 44px;
+    padding: 5px 6px;
+    gap: 9px; /* the cube art draws a little past its box */
+  }
+
+  .event-gallery--compact .event-card {
+    gap: 4px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .event-gallery--compact .event-chip-icon {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+  }
+
+  .event-gallery--compact .event-chip-icon > * {
+    scale: 0.7;
+  }
+
+  .event-card:hover {
+    transform: none;
+  }
+
+  .event-card-title,
+  .event-gallery--compact .event-card-title {
+    font-size: 12px;
+    letter-spacing: -0.01em;
   }
 
   .event-chip-icon {
-    width: 31px;
-    height: 31px;
-    flex-basis: 31px;
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
   }
 
   .event-chip-icon:not(

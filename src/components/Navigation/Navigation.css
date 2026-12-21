@@ -350,8 +350,14 @@
   opacity: 1;
 }
 
-.nav-icon--active img {
-  filter: brightness(0) invert(1) drop-shadow(0 0 10px var(--nav-active-shadow-color));
+.profile-icon-glow {
+  display: block;
+}
+
+/* One glow for every active icon, in the icon's own color. */
+.nav-icon--active img,
+.nav-icon--active .profile-icon-glow {
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--nav-active-shadow-color) 70%, transparent));
 }
 
 .nav-icon--active .nav-profile-chip {
@@ -388,21 +394,12 @@
   --nav-active-shadow-color: rgba(255, 255, 255, 0.8);
 }
 
-.nav-item-current--profile .nav-icon--active img.profile {
-  filter: brightness(0) invert(1) drop-shadow(0 0 12px var(--nav-active-shadow-color));
-}
-
 .nav-item-current--profile .nav-icon--active .profile-icon-mask {
-  background-color: #ffffff;
-  filter: drop-shadow(0 0 12px var(--nav-active-shadow-color));
+  background-color: var(--profile-icon-color, #ffffff);
 }
 
 .nav-item-current--social {
   --nav-active-shadow-color: rgba(93, 169, 255, 1);
-}
-
-.nav-item-current--social .nav-icon--active img {
-  filter: brightness(0) invert(1) drop-shadow(0 0 14px var(--nav-active-shadow-color));
 }
 
 .nav-icon:hover {

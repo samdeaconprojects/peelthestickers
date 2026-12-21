@@ -596,6 +596,43 @@ select {
   margin-top: 10px;
 }
 
+/* With its outside labels the step bar is a good deal taller; so the time list
+   under the averages stays on screen, the timer row (digits and the smart cube
+   connect button with them) moves up by --home-stepbar-lift and the stack
+   follows it: the bar's slot pulls up by its usual 30px plus the lift, in
+   layout rather than by transform, so the averages and time list come up too.
+   (The connect button goes with the digits: see Timer's placement.)
+   (top, not a transform, on the timer row: a transform would trap the time
+   list's fixed-position modals when the list sits beside the timer.) */
+@media (min-width: 641px) {
+  /* The Bluetooth connect button sits left of the digits, so the gap above them
+     is free to give up; with the averages column on that side the button goes
+     back above the digits and the timer only moves up as far as leaves it room. */
+  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container) {
+    --home-stepbar-lift: clamp(36px, 19vh, 104px);
+  }
+
+  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container):has(.home-timer-side) {
+    --home-stepbar-lift: clamp(32px, 12vh, 68px);
+  }
+
+  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container)
+    > .home-timer-row {
+    position: relative;
+    top: calc(-1 * var(--home-stepbar-lift));
+  }
+
+  .home-bottom-stack:has(> .time-list-container) > .home-stepbar-slot:has(.solveStepBar__labels) {
+    transform: none;
+    margin-top: calc(-30px - var(--home-stepbar-lift, 0px));
+  }
+
+  .home-bottom-stack:has(> .time-list-container) > .home-stepbar-slot:has(.solveStepBar__labels) + .averages-table {
+    transform: none;
+    margin-top: 6px;
+  }
+}
+
 /* Averages alone in the stack (time list beside the timer) aren't shifted up. */
 .home-bottom-stack:has(> .averages-table:last-child) > .home-stepbar-slot {
   transform: none;
@@ -1171,8 +1208,10 @@ select {
     flex: 0 0 auto;
   }
 
+  /* The outer min() is a hard width cap: the Large size scales past the screen
+     otherwise ("1:37.80" ran ~380px on a 390px phone and lost its last digit). */
   .home-timer-row .Timer {
-    font-size: calc(min(25vw, 13vh) * var(--timer-size-scale, 1));
+    font-size: min(calc(min(25vw, 13vh) * var(--timer-size-scale, 1)), 27vw);
     letter-spacing: calc(4px * var(--timer-letter-spacing-scale, 1));
     margin: 0;
     transform: none;
@@ -1180,7 +1219,7 @@ select {
 
   .home-timer-row .Timer.Timer--with-minutes,
   .home-timer-row .Timer.Timer--home-long {
-    font-size: calc(min(19vw, 11vh) * var(--timer-size-scale, 1));
+    font-size: min(calc(min(19vw, 11vh) * var(--timer-size-scale, 1)), 20vw);
     letter-spacing: calc(2px * var(--timer-letter-spacing-scale, 1));
   }
 
