@@ -399,69 +399,166 @@
   min-height: 74px;
 }
 
+/* The stats table drops date and scramble on narrow screens; keep them here. */
+.averageDetailEmbeddedTable .time-items-meta {
+  display: flex;
+}
+
 .averageDetailEmbeddedTable .time-items-footer {
   display: flex;
   align-items: center;
 }
 
-@media (max-width: 720px) {
-  .averageDetailTopRow {
-    grid-template-columns: 1fr;
+/* Below the frame's full width, count its padding so it stays on screen. */
+@media (max-width: 1100px) {
+  .averageDetailFrame.statFocusModal {
+    box-sizing: border-box;
   }
 
+  /* Tablets and small windows: 12 solves run six to a line. */
+  .averageDetailEmbeddedTable .timelist-rows-view .timelist-row {
+    max-width: none;
+  }
+
+  .averageDetailEmbeddedTable .timelist-rows-view--12 .timelist-row {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .averageDetailEmbeddedTable .timelist-row-average {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
   .averageDetailOverlay.statFocusOverlay {
     padding: 12px;
   }
 
+  /* One scroll for the whole panel instead of a short list under a tall header. */
   .averageDetailFrame.statFocusModal {
-    width: calc(100vw - 24px);
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 16px 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .postDetailSolveSection .averageDetailFrame.statFocusModal {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .averageDetailBody.statFocusBody {
+    overflow: visible;
+  }
+
+  .averageDetailModal {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 18px;
   }
 
   .averageDetailTopRow {
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
   }
 
+  /* Average and cube on the first line, title underneath. */
   .averageDetailHeaderLine {
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) 84px;
+    gap: 8px 12px;
   }
 
-  .averageDetailTitleRow {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .averageDetailTitleCopy {
-    text-align: center;
+  .averageDetailHeroValue {
+    font-size: clamp(2.6rem, 15vw, 4rem);
   }
 
   .averageDetailEventIcon {
     width: 84px;
     height: 80px;
     flex-basis: 84px;
-    margin-left: -4px;
-  }
-
-  .averageDetailEventIconStage {
-    width: 100%;
-    height: 100%;
+    margin-left: 0;
   }
 
   .averageDetailEventIconStage .puzzle-svg-wrap {
-    transform: translate(-4px, 3px) scale(0.5);
+    transform: translate(-16px, 3px) scale(0.5);
   }
 
   .averageDetailTitleRow {
-    gap: 10px;
-    flex-wrap: wrap;
+    grid-column: 1 / -1;
     min-height: 0;
   }
 
-  .averageDetailHeroLabel {
-    white-space: normal;
+  .averageDetailToolbar {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 8px;
   }
 
+  .averageDetailShareButton {
+    flex: 1 1 auto;
+    min-width: 72px;
+  }
+
+  .averageDetailList,
   .averageDetailList--table {
-    max-height: min(58vh, 480px);
+    max-height: none;
+    padding-right: 0;
+    overflow: visible;
+  }
+
+  .averageDetailEmbeddedTable .time-items-row {
+    padding: 14px 12px;
+  }
+
+  /* Time (and any algorithm tags) on one line, date and scramble below it. */
+  .averageDetailEmbeddedTable .time-items-topline {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .averageDetailEmbeddedTable .time-items-meta {
+    order: 1;
+    flex: 1 0 100%;
+    gap: 4px;
+  }
+
+  .averageDetailEmbeddedTable .time-items-date {
+    font-size: 0.75rem;
+  }
+
+  .averageDetailEmbeddedTable .time-items-scramble {
+    font-size: 0.88rem;
+  }
+}
+
+/* Same wrapping as the stats table on phones: 12 solves run four to a line, with
+   the average full width underneath. */
+@media (max-width: 640px) {
+  .averageDetailEmbeddedTable .timelist-rows-view--12 .timelist-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .averageDetailEmbeddedTable .timelist-rows-view--5 .timelist-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .averageDetailEmbeddedTable .timelist-row-average {
+    min-width: 0;
+  }
+
+  /* Keep times over a minute inside their cells. */
+  .averageDetailEmbeddedTable .timelist-row-cell {
+    padding: 4px 0;
+    font-size: clamp(0.75rem, 4vw, 1rem);
+  }
+
+  .averageDetailEmbeddedTable .timelist-rows-view--5 .timelist-row-cell {
+    font-size: clamp(0.7rem, 3.4vw, 1rem);
   }
 }
 

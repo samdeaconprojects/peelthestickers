@@ -777,10 +777,20 @@
   }
 
   .detailPopupContent {
-    width: calc(100vw - 28px);
-    max-width: calc(100vw - 28px);
-    max-height: calc(100vh - 28px);
-    padding: 14px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    /* The overlay scrolls, so the panel grows with its content; auto margins
+       keep a tall panel's top reachable. */
+    max-height: none;
+    margin: auto;
+    padding: 16px 14px;
+  }
+
+  /* Inside a post the detail sits in the post's own padded card. */
+  .detailPopupContent.detailPopupContent--embedded {
+    margin: 0;
+    padding: 0;
   }
 
   .detailTagSelector .tagHomePopover {
@@ -789,10 +799,6 @@
     bottom: auto;
     transform: translate(-50%, -50%);
     width: min(360px, calc(100vw - 56px));
-  }
-
-  .detailTagSelector .tagHomeSummary {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .detailBottomRow {
@@ -818,23 +824,86 @@
     padding: 0;
   }
 
+  /* Time beside the cube; a long time pushes the cube onto its own line. */
   .detailSide {
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+  }
+
+  .detailSide .detailTimeWrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Labels wrap to the time's column instead of widening it. */
+  .detailSide .detailMetaLine,
+  .detailSide .detailDateRow {
+    width: 0;
+    min-width: 100%;
   }
 
   .detailLayout .detailTime {
-    font-size: 50px;
+    font-size: clamp(32px, 10.5vw, 50px);
+    letter-spacing: 0.03em;
   }
 
   .detailLayout .detailCube {
-    width: 170px;
-    margin-top: 0;
+    flex: 0 0 120px;
+    width: 120px;
+    height: 74px;
+    margin: 0 auto;
+  }
+
+  .detailLayout .detailCube--topOrigin {
+    height: 148px;
+    padding-top: 0;
+  }
+
+  .detailLayout .detailCube--wide {
+    flex-basis: 150px;
+    width: 150px;
+  }
+
+  /* 16px keeps iOS from zooming the page when a field is focused. */
+  .detailLayout .detailNotes,
+  .postDetailCommentInput {
+    font-size: 16px;
   }
 
   .detailActions {
     flex-wrap: wrap;
+  }
+
+  .detailPrimaryActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1 0 100%;
+  }
+
+  .detailPrimaryActions button:not(.detailUndoButton) {
+    width: 100%;
+    margin: 0;
+  }
+
+  .detailActionMessage {
+    grid-column: 1 / -1;
+    margin-right: 0;
+  }
+
+  .postDetailHeader {
+    padding-right: 0;
+  }
+
+  .postDetailDate {
+    position: static;
+    margin-bottom: 10px;
+    text-align: left;
+  }
+
+  .postDetailSolveSection {
+    padding: 14px 12px;
   }
 
   .postDetailAuthor {
@@ -856,18 +925,12 @@
   }
 
   .postDetailCommentComposer {
-    flex-direction: column;
+    align-items: center;
   }
 
   .postDetailCommentAuthorRow {
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
-  }
-}
-
-@media (max-width: 720px) {
-  .detailPopupContent.detailPopupContent--wide {
-    max-height: none;
   }
 }

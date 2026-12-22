@@ -23,6 +23,20 @@ import {
 
 const DETAIL_TAG_AUTOSAVE_DEBOUNCE_MS = 2500;
 
+// PuzzleSVG draws these from the top of its box; NxN cubes start ~60px above it.
+const TOP_ORIGIN_PUZZLES = new Set(["CLOCK", "MEGAMINX", "PYRAMINX", "SKEWB", "SQ1"]);
+// Drawn wider than the phone layout's standard 120px puzzle column.
+const WIDE_PUZZLES = new Set(["555", "666", "777", "CLOCK", "MEGAMINX"]);
+
+const getPuzzleBoxClass = (event) =>
+  [
+    "detailCube",
+    TOP_ORIGIN_PUZZLES.has(event) ? "detailCube--topOrigin" : "",
+    WIDE_PUZZLES.has(event) ? "detailCube--wide" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 function Detail({
   solve,
   userID,
@@ -874,7 +888,7 @@ function Detail({
             {dateLabel ? <div className="detailDateRow">{dateLabel}</div> : null}
           </div>
 
-          <div className="detailCube">
+          <div className={getPuzzleBoxClass(getSolveEvent(item))}>
             <PuzzleSVG event={getSolveEvent(item)} scramble={getSolveScramble(item)} />
           </div>
         </div>
