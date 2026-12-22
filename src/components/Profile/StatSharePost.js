@@ -56,6 +56,7 @@ function StatShareCanvas({ statShare, shareColor = "" }) {
     return (
       <div className="stats-item stats-item--line sharedStatExact">
         <LineChart
+          allowBulkActions={false}
           user={sharedUser}
           solves={render.solves || []}
           comparisonSeries={render.comparisonSeries || []}
@@ -112,6 +113,7 @@ function StatShareCanvas({ statShare, shareColor = "" }) {
     return (
       <div className="stats-item stats-item--table sharedStatExact">
         <TimeTable
+          showBulkControls={false}
           user={sharedUser}
           solves={render.solves || []}
           seriesStyle={render.seriesStyle || null}

@@ -2042,9 +2042,19 @@ function Settings({
               </SettingsChoice>
             </div>
 
+            <div className="setting-item">
+              <label>Vertical Time List Scrolling</label>
+              <input
+                type="checkbox"
+                checked={settings.verticalTimeListScroll !== false}
+                onChange={(e) => updateSettings({ verticalTimeListScroll: e.target.checked })}
+              />
+            </div>
+
             <div className="settingsHintText settingsHintText--tight">
               Averages Order flips the columns below the timer and the rows in the vertical
-              averages. Vertical Time List Order applies to the time list beside the timer.
+              averages. The Vertical Time List settings apply to the time list beside the timer;
+              with scrolling off it shows 12 solves at a time with arrows.
             </div>
           </div>
         </section>

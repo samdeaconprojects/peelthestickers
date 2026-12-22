@@ -1618,8 +1618,8 @@ function Timer({
     !ganTimerOn &&
     !isInspecting &&
     !cubeSolving;
-  // App keeps a slot above the averages for the bar; without one (averages
-  // beside the timer, shared views) it sits under the time.
+  // App keeps a slot above the averages (or the time list, with the averages
+  // beside the timer) for the bar; without one (shared views) it sits under the time.
   const [stepBarSlot, setStepBarSlot] = useState(null);
   useEffect(() => {
     const el = showStepBar ? document.getElementById(STEP_BAR_SLOT_ID) : null;

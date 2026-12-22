@@ -214,6 +214,8 @@ export const defaultSettings = {
   homeLeftOfTimer: "none",
   homeAveragesOrder: "single-last",
   verticalTimeListOrder: "newest-first",
+  // Time list beside the timer: scroll through it (true) or page 12 at a time with arrows.
+  verticalTimeListScroll: true,
   matrixPuzzleSvgStyle: "color",
   statsSelectorPuzzleSvgStyle: "grayscale",
 
@@ -409,6 +411,7 @@ function mergeSettings(input) {
     homeLeftOfTimer: normalizeHomeLeftOfTimer(safe.homeLeftOfTimer),
     homeAveragesOrder: normalizeHomeAveragesOrder(safe.homeAveragesOrder),
     verticalTimeListOrder: normalizeVerticalTimeListOrder(safe.verticalTimeListOrder),
+    verticalTimeListScroll: safe.verticalTimeListScroll !== false,
     // legacy whitePuzzleSVGs toggle only covered the best time matrix
     matrixPuzzleSvgStyle: normalizePuzzleSvgStyle(
       safe.matrixPuzzleSvgStyle,

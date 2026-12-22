@@ -560,6 +560,8 @@ function LineChart({
   currentSession,
   eventKey,
   practiceMode = false,
+  // Off in shared posts, where the solves belong to someone else.
+  allowBulkActions = true,
   allowViewPicker = true,
   initialShowControls = false,
   initialControlState = null,
@@ -758,7 +760,7 @@ function LineChart({
     return indices.some((value, i) => i > 0 && Math.abs(value - indices[i - 1]) !== 1);
   }, [computed.data, hasComparison, solveLevel]);
 
-  const bulkEnabled = solveLevel && !hasComparison;
+  const bulkEnabled = allowBulkActions && solveLevel && !hasComparison;
   const isTimeView = viewMode === "time";
   const profileColor = normalizeHexColor(user?.Color || user?.color || "#2EC4B6");
   const controlAccentColor = normalizeHexColor(

@@ -434,70 +434,100 @@
 
 /* .TimeList.TimeList--vertical beats the generic .TimeList tr rules, including the
    max-width: 1100px override later in this file. */
+.TimeList.TimeList--vertical {
+  --vertical-font: 1.05rem;
+}
+
 .TimeList.TimeList--vertical tr {
-  grid-template-columns: 38px 76px 58px 58px;
-  gap: 4px;
+  grid-template-columns: 46px 86px 62px 62px;
+  gap: 6px;
 }
 
 @media (max-width: 1279px) {
-  .TimeList.TimeList--vertical tr {
-    grid-template-columns: 34px 68px 52px 52px;
+  .TimeList.TimeList--vertical {
+    --vertical-font: 0.92rem;
   }
 
-  .TimeList.TimeList--vertical td {
-    font-size: calc(0.88rem * var(--vertical-row-scale, 1));
+  .TimeList.TimeList--vertical tr {
+    grid-template-columns: 40px 72px 54px 54px;
+    gap: 4px;
   }
 }
 
 @media (max-width: 1079px) {
+  .TimeList.TimeList--vertical {
+    --vertical-font: 0.82rem;
+  }
+
   .TimeList.TimeList--vertical tr {
-    grid-template-columns: 30px 62px 46px 46px;
+    grid-template-columns: 34px 62px 46px 46px;
     gap: 3px;
-  }
-
-  .TimeList.TimeList--vertical td {
-    padding: calc(3px * var(--vertical-row-scale, 1)) 4px;
-    font-size: calc(0.8rem * var(--vertical-row-scale, 1));
-  }
-
-  .TimeList.TimeList--vertical td.vertical-solve-number {
-    font-size: calc(0.66rem * var(--vertical-row-scale, 1));
-  }
-
-  .TimeList.TimeList--vertical td.vertical-average {
-    font-size: calc(0.8rem * var(--vertical-row-scale, 1));
   }
 }
 
 .TimeList--vertical th {
-  font-size: 0.72rem;
+  font-size: calc(var(--vertical-font) * 0.78);
   font-weight: 700;
   color: #50B6FF;
-  padding-bottom: 2px;
+  padding-bottom: 4px;
 }
 
-/* --vertical-row-scale (set inline) shrinks rows when 12 don't fit the free height. */
-.TimeList--vertical td {
-  padding: calc(4px * var(--vertical-row-scale, 1)) 6px;
-  font-size: calc(0.95rem * var(--vertical-row-scale, 1));
+/* --vertical-row-scale (set inline) shrinks rows when a page of 12 doesn't fit. */
+.TimeList.TimeList--vertical td {
+  padding: calc(5px * var(--vertical-row-scale, 1)) 2px;
+  font-size: calc(var(--vertical-font) * var(--vertical-row-scale, 1));
 }
 
-.TimeList--vertical td.vertical-solve-number {
+.TimeList--vertical td.TimeItem {
+  opacity: 1;
+}
+
+.TimeList.TimeList--vertical td.vertical-solve-number {
   border: none;
-  font-size: calc(0.72rem * var(--vertical-row-scale, 1));
-  opacity: 0.6;
+  font-size: calc(var(--vertical-font) * 0.74 * var(--vertical-row-scale, 1));
+  color: #9aa6ae;
 }
 
-.TimeList--vertical td.vertical-average {
+.TimeList.TimeList--vertical td.vertical-average {
   border: none;
-  font-size: calc(0.92rem * var(--vertical-row-scale, 1));
-  opacity: 0.75;
+  opacity: 0.9;
   cursor: pointer;
 }
 
 .TimeList--vertical td.vertical-average:hover {
   opacity: 1;
   color: #50B6FF;
+}
+
+/* Scrolling: the header stays put and the rows scroll under it, fading out at the
+   edges to show there are more. */
+.vertical-time-list--scroll > .TimeList.TimeList--vertical {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.vertical-time-list--scroll > .TimeList.TimeList--vertical tbody {
+  flex: 0 1 auto;
+  min-height: 0;
+  row-gap: 8px;
+  padding: 8px 0 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  /* The timer row blocks touch gestures; this list still pans. */
+  touch-action: pan-y;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 20px), transparent);
+}
+
+.vertical-time-list--scroll > .TimeList.TimeList--vertical tbody::-webkit-scrollbar {
+  display: none;
+}
+
+.vertical-time-list--scroll > .TimeList.TimeList--vertical tr {
+  flex: 0 0 auto;
 }
 
 .pagination-buttons {

@@ -184,6 +184,9 @@ const DEFAULT_NON_ROLLING_AUTO_COLS_BREAKPOINT_PX = 1100;
 const DEFAULT_COMPACT_HORIZONTAL_LARGE_MIN_WIDTH_PX = 0;
 
 const VERTICAL_PAGE_SIZE = 12;
+// Scrolling vertical list: rows rendered at first, and added each time the older end nears.
+const VERTICAL_SCROLL_BATCH = 60;
+const VERTICAL_SCROLL_LOAD_PX = 400;
 // Player bar row geometry (PlayerBar.css): 54px cells + 6px gap, a 66px ao12 end
 // cell, and the paging arrows sitting 32px outside each end of the row.
 const PLAYER_BAR_CELL_STEP_PX = 60;
@@ -279,7 +282,15 @@ function TimeList({
   const [horizontalPage, setHorizontalPage] = useState(0);
   const [verticalPage, setVerticalPage] = useState(0);
 
-  // Vertical mode always shows VERTICAL_PAGE_SIZE rows and fills its container's height:
+  const verticalScrollEnabled = isVertical && settings?.verticalTimeListScroll !== false;
+  const verticalNewestFirst = settings?.verticalTimeListOrder !== "newest-last";
+  const [verticalScrollCount, setVerticalScrollCount] = useState(VERTICAL_SCROLL_BATCH);
+  const verticalScrollRef = useRef(null);
+  // Distance from the bottom, kept across renders when the newest solve is at the bottom
+  // (older rows are then added above the ones on screen).
+  const verticalFromBottomRef = useRef(0);
+
+  // Paged vertical mode shows VERTICAL_PAGE_SIZE rows and fills its container's height:
   // spare height goes into the row gap; if the rows don't fit, they shrink (row scale).
   const verticalListRef = useRef(null);
   const [verticalFit, setVerticalFit] = useState({ gap: MIN_VERTICAL_ROW_GAP_PX, scale: 1 });
@@ -287,7 +298,7 @@ function TimeList({
 
   useLayoutEffect(() => {
     const el = verticalListRef.current;
-    if (!isVertical || !el) return undefined;
+    if (!isVertical || verticalScrollEnabled || !el) return undefined;
 
     const measure = () => {
       const firstRow = el.querySelector("tbody tr");
@@ -330,7 +341,47 @@ function TimeList({
     observer.observe(el);
     return () => observer.disconnect();
     // verticalFit.scale: re-measure after a re-scale, since the row height changed.
-  }, [isVertical, hasSolves, verticalFit.scale]);
+  }, [isVertical, verticalScrollEnabled, hasSolves, verticalFit.scale]);
+
+  // Another event or session starts back at its newest solve.
+  useLayoutEffect(() => {
+    setVerticalPage(0);
+    setVerticalScrollCount(VERTICAL_SCROLL_BATCH);
+    verticalFromBottomRef.current = 0;
+    if (verticalScrollRef.current) verticalScrollRef.current.scrollTop = 0;
+  }, [eventKey, currentSession, verticalNewestFirst, verticalScrollEnabled]);
+
+  useLayoutEffect(() => {
+    const el = verticalScrollRef.current;
+    if (!verticalScrollEnabled || verticalNewestFirst || !el) return undefined;
+
+    const restore = () => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - verticalFromBottomRef.current;
+    };
+    restore();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(restore);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [
+    verticalScrollEnabled,
+    verticalNewestFirst,
+    verticalScrollCount,
+    solvesSafe.length,
+    eventKey,
+    currentSession,
+  ]);
+
+  const onVerticalScroll = (e) => {
+    const el = e.currentTarget;
+    const fromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+    verticalFromBottomRef.current = fromBottom <= 4 ? 0 : fromBottom;
+
+    const toOlderEnd = verticalNewestFirst ? fromBottom : el.scrollTop;
+    if (toOlderEnd < VERTICAL_SCROLL_LOAD_PX && verticalScrollCount < solvesSafe.length) {
+      setVerticalScrollCount((count) => count + VERTICAL_SCROLL_BATCH);
+    }
+  };
 
   const selection = useSolveSelection();
 
@@ -1191,15 +1242,17 @@ function TimeList({
 
   const renderVerticalList = () => {
     const total = solvesSafe.length;
-    const pageSize = VERTICAL_PAGE_SIZE;
+    const pageSize = verticalScrollEnabled ? verticalScrollCount : VERTICAL_PAGE_SIZE;
     const maxVerticalPage = Math.max(0, Math.ceil(total / pageSize) - 1);
-    const page = Math.min(Math.max(verticalPage, 0), maxVerticalPage);
+    const page = verticalScrollEnabled
+      ? 0
+      : Math.min(Math.max(verticalPage, 0), maxVerticalPage);
     const end = total - page * pageSize;
     const start = Math.max(0, end - pageSize);
 
     const pageIndices = [];
     for (let gi = end - 1; gi >= start; gi--) pageIndices.push(gi);
-    const newestFirst = settings?.verticalTimeListOrder !== "newest-last";
+    const newestFirst = verticalNewestFirst;
     if (!newestFirst) pageIndices.reverse();
 
     // The button at the top always pages toward whatever sits above the visible rows.
@@ -1227,12 +1280,19 @@ function TimeList({
     };
 
     return (
-      <div className="vertical-time-list" ref={verticalListRef}>
-        {pageButton(!newestFirst, "up")}
+      <div
+        className={`vertical-time-list${
+          verticalScrollEnabled ? " vertical-time-list--scroll" : ""
+        }`}
+        ref={verticalListRef}
+      >
+        {verticalScrollEnabled ? null : pageButton(!newestFirst, "up")}
 
         <table
           className="TimeList TimeList--vertical"
-          style={{ "--vertical-row-scale": verticalFit.scale }}
+          style={
+            verticalScrollEnabled ? undefined : { "--vertical-row-scale": verticalFit.scale }
+          }
         >
           <thead>
             <tr>
@@ -1242,7 +1302,11 @@ function TimeList({
               <th>AO12</th>
             </tr>
           </thead>
-          <tbody style={{ rowGap: `${verticalFit.gap}px` }}>
+          <tbody
+            ref={verticalScrollRef}
+            style={verticalScrollEnabled ? undefined : { rowGap: `${verticalFit.gap}px` }}
+            onScroll={verticalScrollEnabled ? onVerticalScroll : undefined}
+          >
             {pageIndices.map((gi) => {
               const solve = solvesSafe[gi];
               const isBest = isOverallBestTime(solve?.time);
@@ -1312,7 +1376,7 @@ function TimeList({
           </tbody>
         </table>
 
-        {pageButton(newestFirst, "down")}
+        {verticalScrollEnabled ? null : pageButton(newestFirst, "down")}
 
         {selectedSolve && (
           <Detail

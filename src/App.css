@@ -533,30 +533,117 @@ select {
   pointer-events: auto;
 }
 
-/* The averages column shrinks as the gap left of the timer narrows. zoom (not transform)
-   keeps hit-testing correct; it sits on the table so the side's own bounds stay unscaled. */
-@media (max-width: 1279px) {
-  .home-timer-side > .averages-table--vertical {
-    zoom: 0.85;
-  }
-}
-
 @media (max-width: 1079px) {
   .home-timer-side {
     left: 4px;
   }
-
-  .home-timer-side > .averages-table--vertical {
-    zoom: 0.72;
-  }
 }
 
-/* The time list column spans the free band between the scramble and the bottom stack
-   (bounds measured by HomeTimerSide); the list fits as many rows as that height allows. */
-.home-timer-side--timelist {
+/* The column spans the free band between the scramble and whatever is below it: the
+   bottom of the screen (time list) or the time list (averages). Bounds measured by
+   HomeTimerSide. */
+.home-timer-side--timelist,
+.home-timer-side--averages {
   top: var(--home-side-top, 0px);
   bottom: var(--home-side-bottom, 0px);
   align-items: stretch;
+}
+
+/* A column (time list or averages) beside the timer: the nav icons spread out in a row
+   above the scramble, which moves down for them, and the column runs down the far left
+   edge. The page keeps the sidebar's 70px as padding, so the scramble, timer and stats
+   below stay centered where they were. */
+.navAndPage--topNav {
+  position: relative;
+}
+
+/* Spans the page with the page's own padding, so the icons center over the scramble;
+   only the icons and logo take clicks. */
+.navAndPage--topNav > .Navigation {
+  position: absolute;
+  right: 0;
+  bottom: auto;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  padding: 0 20px 0 80px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(48px, 7.5vw, 140px);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.navAndPage--topNav > .Navigation .nav-logo-link {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+}
+
+.navAndPage--topNav > .Navigation ul,
+.navAndPage--topNav > .Navigation .bottom-icons {
+  display: contents;
+}
+
+.navAndPage--topNav > .Navigation li,
+.navAndPage--topNav > .Navigation .bottom-icons > * {
+  margin-top: 20px;
+  padding: 0;
+  pointer-events: auto;
+}
+
+.navAndPage--topNav > .Navigation .nav-icon {
+  min-height: 0;
+  height: 30px;
+  padding-bottom: 0;
+}
+
+.navAndPage--topNav > .Navigation .nav-icon > *,
+.navAndPage--topNav > .Navigation .profile-icon-mask {
+  margin: 0;
+}
+
+.navAndPage--topNav > .Navigation .settings-button {
+  display: flex;
+  align-items: center;
+}
+
+.navAndPage--topNav > .main-content {
+  padding-left: 80px;
+}
+
+.navAndPage--topNav .scrambleRelayContainer {
+  padding-top: calc(1em + 52px);
+}
+
+.navAndPage--topNav .home-timer-side {
+  left: -66px;
+}
+
+/* Digits next to a side column shrink to the width left between it and the same margin
+   on the right (--home-side-timer-width), so they stay centered and clear of it. Sized
+   for the most characters each form shows, so they don't resize while the time runs. */
+.home-timer-row:has(> .home-timer-side) .Timer:not(.Timer--compact) {
+  /* No nudge to the left: the column is there. */
+  margin-right: 0;
+  --timer-fit-chars: 5;
+  --timer-fit-spacing: 12px;
+  --timer-fit-max: clamp(2rem, 16vw, 20rem);
+  font-size: min(
+    calc(var(--timer-fit-max) * var(--timer-size-scale, 1)),
+    calc(
+      (var(--home-side-timer-width, 100vw) - var(--timer-fit-chars) * var(--timer-fit-spacing) *
+        var(--timer-letter-spacing-scale, 1)) / (var(--timer-fit-chars) * 0.61)
+    )
+  );
+}
+
+.home-timer-row:has(> .home-timer-side) .Timer.Timer--home-long:not(.Timer--compact) {
+  --timer-fit-chars: 7;
+  --timer-fit-spacing: 4px;
+  --timer-fit-max: clamp(2rem, 12.4vw, 15.25rem);
 }
 
 .home-timer-side--timelist > .time-list-container {
@@ -618,17 +705,12 @@ select {
    list's fixed-position modals when the list sits beside the timer.) */
 @media (min-width: 641px) {
   /* The Bluetooth connect button sits left of the digits, so the gap above them
-     is free to give up; with the averages column on that side the button goes
-     back above the digits and the timer only moves up as far as leaves it room. */
-  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container) {
+     is free to give up. Beside a column nothing moves: see .home-stepbar-slot--float. */
+  .home-screen:not(:has(.home-timer-side)):has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container) {
     --home-stepbar-lift: clamp(36px, 19vh, 104px);
   }
 
-  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container):has(.home-timer-side) {
-    --home-stepbar-lift: clamp(32px, 12vh, 68px);
-  }
-
-  .home-screen:has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container)
+  .home-screen:not(:has(.home-timer-side)):has(.home-bottom-stack > .home-stepbar-slot .solveStepBar__labels):has(.home-bottom-stack > .time-list-container)
     > .home-timer-row {
     position: relative;
     top: calc(-1 * var(--home-stepbar-lift));
@@ -650,9 +732,39 @@ select {
   transform: none;
 }
 
+/* Never under the column beside the timer. */
+.home-screen:has(.home-timer-side) .solveStepBar--slot {
+  width: min(920px, 100%, var(--home-side-timer-width, 100%));
+}
+
+.home-screen:has(.home-timer-side--averages) .solveStepBar--slot {
+  width: min(760px, 100%, var(--home-side-timer-width, 100%));
+}
+
 /* Averages moved beside the timer: keep the time list pinned to the bottom. */
-.home-bottom-stack > .time-list-container:first-child {
+.home-stepbar-slot--float + .time-list-container {
   margin-top: auto;
+}
+
+/* With a column beside the timer the step bar floats right above whatever is below the
+   timer (averages or time list): its slot has no height of its own, the bar grows up out
+   of it, so nothing on the page moves when it comes and goes. */
+.home-bottom-stack:has(> *) > .home-stepbar-slot.home-stepbar-slot--float:not(:empty) {
+  display: flex;
+  align-items: flex-end;
+  height: 0;
+  margin-top: auto;
+  margin-bottom: 0;
+  transform: translateY(calc(-1 * var(--home-stepbar-gap, 8px)));
+}
+
+/* Clear of the averages' own column headers. */
+.home-screen:has(.home-timer-side--timelist) {
+  --home-stepbar-gap: 24px;
+}
+
+.home-bottom-stack > .home-stepbar-slot.home-stepbar-slot--float:not(:empty) + * {
+  margin-top: 0;
 }
 
 /* Time list moved beside the timer (averages are then alone in the stack): drop the
@@ -669,6 +781,11 @@ select {
   /* Drop the default 70px right margin so it sits truly centered. */
   margin-right: 0;
   transform: none;
+}
+
+/* Narrowed columns: let a long time (1:12.94) use the gap rather than end in dots. */
+.home-bottom-stack > .averages-table:last-child .cell {
+  overflow: visible;
 }
 
 .home-screen--shared {
@@ -763,6 +880,16 @@ select {
     padding-block: clamp(12px, 4vh, 32px);
     display: grid;
     place-items: center;
+  }
+
+  /* Beside a column: always leave the step bar its room between the digits and what is
+     below (they come close in the shorter of these windows), bar or no bar. */
+  .home-screen:has(.home-timer-side--averages) > .home-timer-row {
+    top: calc(-1 * max(0px, 760px - 83vh));
+  }
+
+  .home-screen:has(.home-timer-side--timelist) > .home-timer-row {
+    top: calc(-1 * max(0px, 706px - 76vh));
   }
 
   .home-timer-row > .timer-display .timer-center-wrap {

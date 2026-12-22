@@ -1935,6 +1935,8 @@ function App() {
   const canPlaceBesideTimer = useMediaQuery("(min-width: 900px)");
   // Phones (and phone-width windows) drop the player bar entirely; pages get the full height.
   const playerBarSuppressed = useMediaQuery(HIDE_PLAYER_BAR_QUERY);
+  // Narrower than this the scramble reaches into the space the icon row needs.
+  const canFitHomeTopNav = useMediaQuery("(min-width: 1081px)");
   const homeLeftOfTimer = canPlaceBesideTimer ? settings?.homeLeftOfTimer || "none" : "none";
   const [selectedAverageSolve, setSelectedAverageSolve] = useState(null);
   const [sharedSession, setSharedSession] = useState(null);
@@ -8157,6 +8159,10 @@ function App() {
     homeLeftOfTimer !== "none" &&
     !(sharedSession && activeSharedMessage && !isHostedSharedSession(sharedSession));
 
+  // Time list or averages beside the timer: the nav icons move into a row above the
+  // scramble so the column can use the far left edge.
+  const homeNavOnTop = isHomePage && showHomeSidePanel && canFitHomeTopNav;
+
   // Home time list, rendered below the timer or (layout "vertical") beside it.
   // Average detail (and a solve opened from it). Shared by the home time list
   // and the player bar's time list on every other page.
@@ -8352,7 +8358,7 @@ function App() {
         <div
           className={`navAndPage ${
             isHomePage || !playerBarVisible || playerBarSuppressed ? "fullHeight" : "reducedHeight"
-          }`}
+          } ${homeNavOnTop ? "navAndPage--topNav" : ""}`}
         >
           <Navigation
             isSignedIn={isSignedIn}
@@ -8827,7 +8833,7 @@ function App() {
 
                   <div className="home-timer-row">
                     {showHomeSidePanel ? (
-                      <HomeTimerSide mode={homeLeftOfTimer}>
+                      <HomeTimerSide mode={homeLeftOfTimer} farLeft={homeNavOnTop}>
                         {homeLeftOfTimer === "averages" ? (
                           <AveragesDisplay
                             vertical
@@ -8870,10 +8876,13 @@ function App() {
                     />
                   ) : (
                     <div className="home-bottom-stack">
-                      {homeLeftOfTimer !== "averages" ? (
-                        // Timer portals the smart-cube step bar in here.
-                        <div id="pts-stepbar-slot" className="home-stepbar-slot" />
-                      ) : null}
+                      {/* Timer portals the smart-cube step bar in here. */}
+                      <div
+                        id="pts-stepbar-slot"
+                        className={`home-stepbar-slot${
+                          showHomeSidePanel ? " home-stepbar-slot--float" : ""
+                        }`}
+                      />
                       {homeLeftOfTimer !== "averages" ? (
                         <AveragesDisplay
                           currentSolves={currentSolves}

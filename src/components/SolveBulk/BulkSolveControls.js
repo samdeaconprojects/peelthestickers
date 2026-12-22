@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import TagBar from "../TagBar/TagBar";
 
 function BulkSolveControls({
@@ -72,19 +73,20 @@ function BulkSolveControls({
     top: "10px",
     left: "50%",
     transform: "translateX(-50%)",
-    zIndex: 2000,
+    // Over everything on the page (nav included), under the modals at 3000+.
+    zIndex: 2500,
     display: selectionCount ? "flex" : "none",
     alignItems: "center",
     justifyContent: "space-between",
     gap: "10px",
     flexWrap: "wrap",
     padding: "10px 14px",
-    background: "rgba(110, 115, 115, 0.82)",
-    border: "1px solid rgba(255,255,255,0.12)",
+    background: "#242D32",
+    color: "white",
+    border: "1px solid rgba(255,255,255,0.22)",
     borderRadius: "12px",
+    boxShadow: "0 14px 40px rgba(0,0,0,0.55)",
     boxSizing: "border-box",
-    marginBottom: "10px",
-    backdropFilter: "blur(6px)",
     maxWidth: "min(1100px, calc(100vw - 32px))",
     width: "max-content",
   };
@@ -223,7 +225,8 @@ function BulkSolveControls({
     setShowBulkTags,
   ]);
 
-  return (
+  // On <body>: inside the page, the bar and its dialogs would be stuck under the nav.
+  return createPortal(
     <>
       <div ref={bulkUiRef} style={bulkBarStyle} data-bulk-ui>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -494,7 +497,8 @@ function BulkSolveControls({
           )}
         </div>
       )}
-    </>
+    </>,
+    document.body
   );
 }
 

@@ -101,7 +101,7 @@
   color: #38d6c9;
 }
 
-/* Smaller bottom row: BPA and WPA side by side under each average */
+/* Smaller row: BPA and WPA side by side right under each current value */
 .cell.bpa-wpa {
   cursor: default;
   display: flex;
@@ -111,6 +111,13 @@
   row-gap: 0;
   line-height: 1.15;
   font-size: calc(12pt * var(--home-averages-scale, 1));
+}
+
+/* Closer to the current values than to the best row (same total height). */
+.averages-table:not(.averages-table--vertical) > .cell.bpa-wpa,
+.averages-table:not(.averages-table--vertical) > .bpa-wpa-row {
+  margin-top: -4px;
+  margin-bottom: 4px;
 }
 
 .bpa {
@@ -128,61 +135,85 @@
   opacity: 1;
 }
 
-/* Vertical layout (beside the timer): averages down, stats across */
+/* Vertical layout (beside the timer): averages down, stats across. Fills the height of
+   its column, with the rows spread evenly; HomeTimerSide sets --home-side-text-scale
+   from that height. */
 .averages-table--vertical {
-  grid-template-columns: auto auto auto auto;
+  --avg-v: calc(1pt * var(--home-side-text-scale, 1));
+  grid-template-columns: repeat(3, auto);
+  align-content: space-evenly;
   width: auto;
   max-width: none;
+  height: 100%;
+  box-sizing: border-box;
   margin: 0;
-  column-gap: 14px;
-  row-gap: clamp(10px, 3vh, 28px);
+  column-gap: calc(12 * var(--avg-v));
+  row-gap: 4px;
 }
 
 .averages-table--vertical.averages-table--vertical-strict {
-  grid-template-columns: auto auto auto auto auto;
+  grid-template-columns: repeat(4, auto);
 }
 
 .averages-table--vertical .header {
-  font-size: calc(10pt * var(--home-averages-scale, 1));
+  font-size: calc(12 * var(--avg-v));
 }
 
 .averages-table--vertical .row-title {
-  font-size: calc(11pt * var(--home-averages-scale, 1));
+  font-size: calc(13 * var(--avg-v));
   cursor: pointer;
 }
 
+.averages-table--vertical .col-header {
+  opacity: 1;
+}
+
 .averages-table--vertical .row-title.avg-col--ao5 {
-  font-size: calc(12pt * var(--home-averages-scale, 1));
+  font-size: calc(14 * var(--avg-v));
 }
 
 .averages-table--vertical .cell.current {
-  font-size: calc(15pt * var(--home-averages-scale, 1));
+  line-height: 1.1;
+  font-size: calc(21 * var(--avg-v));
 }
 
 .averages-table--vertical .cell.current.avg-col--ao5 {
-  font-size: calc(17pt * var(--home-averages-scale, 1));
+  font-size: calc(24 * var(--avg-v));
 }
 
 .averages-table--vertical .cell.best {
-  font-size: calc(13pt * var(--home-averages-scale, 1));
+  font-size: calc(18 * var(--avg-v));
 }
 
 .averages-table--vertical .cell.strict {
-  font-size: calc(11pt * var(--home-averages-scale, 1));
+  font-size: calc(14 * var(--avg-v));
+  opacity: 1;
 }
 
-.averages-table--vertical .bpa-wpa-header,
-.averages-table--vertical .cell.bpa-wpa {
+.averages-table--vertical .avg-currentStack {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
+  gap: calc(2 * var(--avg-v));
+}
+
+/* BPA left, WPA right, as two equal halves so the pair stays centered under the time. */
+.averages-table--vertical .bpa-wpa-header,
+.averages-table--vertical .cell.bpa-wpa {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: calc(7 * var(--avg-v));
   line-height: 1.15;
-  font-size: calc(9pt * var(--home-averages-scale, 1));
+  font-size: calc(9.5 * var(--avg-v));
 }
 
 .averages-table--vertical .cell.bpa-wpa {
-  font-size: calc(11pt * var(--home-averages-scale, 1));
+  font-size: calc(12 * var(--avg-v));
+}
+
+.averages-table--vertical .bpa,
+.averages-table--vertical .wpa {
+  opacity: 1;
 }
 
 @media (max-width: 900px) {

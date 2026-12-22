@@ -154,7 +154,8 @@ function AveragesDisplay({
   const colClass = (column) =>
     `avg-col avg-col--${column.key}${column.wide ? " avg-col--wide" : ""}`;
 
-  // Vertical: one row per average, stats across. Used beside the timer.
+  // Vertical: one row per average, stats across, with BPA (left) and WPA (right) under
+  // the current value. Used beside the timer.
   if (vertical) {
     return (
       <div
@@ -163,13 +164,15 @@ function AveragesDisplay({
         }`}
       >
         <div className="header corner"></div>
-        <div className="header">Current</div>
+        <div className="avg-currentStack">
+          <div className="header">Current</div>
+          <div className="header bpa-wpa-header">
+            <span className="bpa">BPA</span>
+            <span className="wpa">WPA</span>
+          </div>
+        </div>
         <div className="header">Best</div>
         {showStrictAverages ? <div className="header strict-header">Strict</div> : null}
-        <div className="header bpa-wpa-header">
-          <span className="bpa">BPA</span>
-          <span className="wpa">WPA</span>
-        </div>
 
         {columnStats.map(({ column, current, best, strict, bpa, wpa }) => (
           <React.Fragment key={column.key}>
@@ -179,11 +182,19 @@ function AveragesDisplay({
             >
               {column.label}
             </div>
-            <div
-              className={`cell current avg-col avg-col--${column.key}`}
-              onClick={() => selectCurrentWindow(column.count)}
-            >
-              {formatValue(current, column.count > 1)}
+            <div className="avg-currentStack">
+              <div
+                className={`cell current avg-col avg-col--${column.key}`}
+                onClick={() => selectCurrentWindow(column.count)}
+              >
+                {formatValue(current, column.count > 1)}
+              </div>
+              {column.count >= 5 ? (
+                <div className={`cell bpa-wpa avg-col avg-col--${column.key}`}>
+                  <span className="bpa">{formatValue(bpa)}</span>
+                  <span className="wpa">{formatValue(wpa)}</span>
+                </div>
+              ) : null}
             </div>
             <div
               className={`cell best avg-col avg-col--${column.key}`}
@@ -201,14 +212,6 @@ function AveragesDisplay({
                 {column.count >= 5 ? formatValue(strict?.value) : ""}
               </div>
             ) : null}
-            <div className={`cell bpa-wpa avg-col avg-col--${column.key}`}>
-              {column.count >= 5 ? (
-                <>
-                  <span className="bpa">{formatValue(bpa)}</span>
-                  <span className="wpa">{formatValue(wpa)}</span>
-                </>
-              ) : null}
-            </div>
           </React.Fragment>
         ))}
       </div>
@@ -260,6 +263,26 @@ function AveragesDisplay({
         ))
       )}
 
+      {/* BPA / WPA row, tucked right under the current values */}
+      {renderRow(
+        "bpa-wpa",
+        <div className="row-title bpa-wpa-row">
+          <span className="bpa">BPA</span>
+          <span className="bpa-wpa-sep">/</span>
+          <span className="wpa">WPA</span>
+        </div>,
+        columnStats.map(({ column, bpa, wpa }) => (
+          <div key={`bpa-wpa-${column.key}`} className={`cell bpa-wpa ${colClass(column)}`}>
+            {column.count >= 5 ? (
+              <>
+                <span className="bpa">{formatValue(bpa)}</span>
+                <span className="wpa">{formatValue(wpa)}</span>
+              </>
+            ) : null}
+          </div>
+        ))
+      )}
+
       {/* Best row */}
       {renderRow(
         "best",
@@ -293,26 +316,6 @@ function AveragesDisplay({
             ))
           )
         : null}
-
-      {/* BPA / WPA row */}
-      {renderRow(
-        "bpa-wpa",
-        <div className="row-title bpa-wpa-row">
-          <span className="bpa">BPA</span>
-          <span className="bpa-wpa-sep">/</span>
-          <span className="wpa">WPA</span>
-        </div>,
-        columnStats.map(({ column, bpa, wpa }) => (
-          <div key={`bpa-wpa-${column.key}`} className={`cell bpa-wpa ${colClass(column)}`}>
-            {column.count >= 5 ? (
-              <>
-                <span className="bpa">{formatValue(bpa)}</span>
-                <span className="wpa">{formatValue(wpa)}</span>
-              </>
-            ) : null}
-          </div>
-        ))
-      )}
     </div>
   );
 }
