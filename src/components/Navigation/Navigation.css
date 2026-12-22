@@ -419,23 +419,6 @@
   }
 }
 
-.nav-admin-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin-bottom: 10px;
-  border-radius: 10px;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.nav-admin-link:hover,
-.nav-admin-link.is-active {
-  color: #2ec4b6;
-  background: rgba(46, 196, 182, 0.12);
-}
-
 /* =========================
    Mobile drawer (phone width only — desktop never renders the toggle/backdrop
    and the labels stay hidden)
@@ -613,17 +596,6 @@
     margin: 0;
   }
 
-  .Navigation--mobile .nav-admin-link {
-    height: auto;
-    margin: 0;
-    border-radius: 0;
-  }
-
-  .Navigation--mobile .nav-admin-link svg {
-    width: 40px;
-    flex: 0 0 40px;
-  }
-
   .Navigation--mobile .nav-icon img,
   .Navigation--mobile .nav-icon .profile-icon-mask {
     max-width: 36px;
@@ -773,17 +745,6 @@
   .Navigation--mobile-bar .profile-icon-mask {
     width: 26px;
     height: 26px;
-  }
-
-  .Navigation--mobile-bar .nav-admin-link {
-    width: auto;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .Navigation--mobile-bar .nav-admin-link svg {
-    width: 20px;
-    height: 20px;
   }
 
   .Navigation--mobile-bar .settings-button {

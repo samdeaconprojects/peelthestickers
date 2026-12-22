@@ -684,6 +684,8 @@ function Settings({
   accountEmail = null,
   onAccountEmailChanged,
   initialSection = "",
+  isAdmin = false,
+  onOpenAdmin,
 }) {
   const { settings, updateSettings, setAllSettings } = useSettings();
   const { runDb } = useDbStatus();
@@ -799,10 +801,18 @@ function Settings({
     };
   }, [userID, setAllSettings]);
 
-  const requestClose = () => {
-    if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+  // Where closing leads: back to the page behind, or on to the admin metrics page.
+  const leaveToAdminRef = useRef(false);
+  const finishClose = () => {
+    if (leaveToAdminRef.current) onOpenAdmin?.();
     else onClose();
   };
+  const requestLeave = (toAdmin) => {
+    leaveToAdminRef.current = toAdmin;
+    if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+    else finishClose();
+  };
+  const requestClose = () => requestLeave(false);
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
 
@@ -1041,7 +1051,7 @@ function Settings({
       setIsSaving(true);
       await persistCurrentSettings();
       setShowUnsavedPrompt(false);
-      onClose();
+      finishClose();
     } catch (err) {
       console.error("❌ Error updating settings/profile:", err);
       setShowUnsavedPrompt(false);
@@ -1351,6 +1361,16 @@ function Settings({
         <div className="settingsHeader">
           <img src={settingsIcon} alt="" className="settingsHeader__icon" />
           <span className="settingsHeader__title">Settings</span>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="settingsGuideOpen"
+              onClick={() => requestLeave(true)}
+              title="User counts, signups and activity (admins only)"
+            >
+              Admin
+            </button>
+          ) : null}
           <button
             type="button"
             className="settingsGuideOpen"
@@ -2992,7 +3012,7 @@ function Settings({
               <button
                 type="button"
                 className="settingsActionButton settingsActionButtonSecondary"
-                onClick={onClose}
+                onClick={finishClose}
                 disabled={isSaving}
               >
                 Discard

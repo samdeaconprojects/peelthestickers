@@ -88,7 +88,6 @@ function Navigation({
   handleSettingsClick,
   user,
   dbStatus,
-  isAdmin = false,
   isSignedIn = false,
   // "sidebar": the app-level nav. "inline": the copy the timer page puts in its
   // header row when phones use the icons-in-the-header style.
@@ -247,19 +246,6 @@ function Navigation({
       </ul>
 
       <div className="bottom-icons">
-        {isAdmin ? (
-          <Link
-            to="/admin"
-            className={`nav-admin-link${location.pathname === '/admin' ? ' is-active' : ''}`}
-            title="Admin metrics"
-            aria-label="Admin metrics"
-          >
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-            </svg>
-            <NavLabel>Admin</NavLabel>
-          </Link>
-        ) : null}
         <button
           onClick={(e) => {
             closeDrawer();

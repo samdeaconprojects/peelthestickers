@@ -8365,7 +8365,6 @@ function App() {
             handleSettingsClick={() => setShowSettingsPopup(true)}
             user={user}
             dbStatus={dbStatus}
-            isAdmin={isAdmin}
           />
 
           <div
@@ -8386,7 +8385,6 @@ function App() {
                         handleSettingsClick={() => setShowSettingsPopup(true)}
                         user={user}
                         dbStatus={dbStatus}
-                        isAdmin={isAdmin}
                       />
                       <NameTag
                         isSignedIn={isSignedIn}
@@ -9243,6 +9241,12 @@ function App() {
           accountEmail={accountEmail}
           onAccountEmailChanged={handleAccountEmailChanged}
           initialSection={settingsInitialSection}
+          isAdmin={isAdmin}
+          onOpenAdmin={() => {
+            setShowSettingsPopup(false);
+            setSettingsInitialSection("");
+            navigate("/admin");
+          }}
           onClose={() => {
             setShowSettingsPopup(false);
             setSettingsInitialSection("");

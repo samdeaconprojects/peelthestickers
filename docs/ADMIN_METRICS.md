@@ -1,6 +1,6 @@
 # Admin metrics (`/admin`)
 
-An admin-only page with user and solve counts, signups, activity, and a ranked account table that flags likely abuse. Admins are the userIDs in `PTS_ADMIN_USER_IDS`; they see a chart icon above the settings cog. Code: `server/lib/adminMetrics.js` (tests next to it), `src/components/Admin/AdminMetricsPage.js`.
+An admin-only page with user and solve counts, signups, activity, and a ranked account table that flags likely abuse. Admins are the userIDs in `PTS_ADMIN_USER_IDS`; they get an Admin button beside Guide at the top of Settings that opens it. Code: `server/lib/adminMetrics.js` (tests next to it), `src/components/Admin/AdminMetricsPage.js`.
 
 ## How the numbers are made
 
