@@ -1290,3 +1290,21 @@
   color: rgba(255, 255, 255, 0.5);
   white-space: nowrap;
 }
+
+/* Phones: feed cards use the full width, closer together. */
+@media (max-width: 640px) {
+  .activityPanel {
+    box-sizing: border-box;
+    gap: 14px;
+    padding: 10px 0;
+  }
+
+  .activityPanel .chatBubble {
+    width: 100%;
+  }
+
+  .chatMessage--sharedPost {
+    min-width: 0;
+    width: 100%;
+  }
+}

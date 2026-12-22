@@ -6420,3 +6420,187 @@ button.statsScopeBarCell:focus-visible {
     font-size: 10px;
   }
 }
+
+/* Phones: a compact selector. Puzzle, event, session and tags share the first
+   line, the range sits under them, and the paging controls hold the right edge
+   across both, leaving more of the screen for the stats themselves. */
+@media (max-width: 640px) {
+  .statsTopBar {
+    margin-top: 4px;
+    gap: 8px;
+  }
+
+  .statsScopeLayoutToggle--standalone .statsScopeLayoutBtn {
+    height: 28px;
+    font-size: 11px;
+  }
+
+  .statsCompareControls--standard .statsScopeRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "summary actions"
+      "range actions";
+    align-items: center;
+    gap: 4px 10px;
+  }
+
+  .statsCompareControls--standard.statsCompareControls--single .statsScopeRow,
+  .statsCompareControls--standard.statsCompareControls--dual .statsScopeRow {
+    padding: 7px 10px;
+  }
+
+  .statsCompareControls--standard .statsScopeSummary {
+    grid-area: summary;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .statsCompareControls--standard .statsScopeSummaryChip--session {
+    min-width: 0;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .statsCompareControls--standard .statsScopeRowActions {
+    grid-area: actions;
+    width: auto;
+  }
+
+  .statsCompareControls--standard .statsScopeControls {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+
+  .statsCompareControls--standard .statsScopeRange {
+    grid-area: range;
+    justify-self: start;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .statsCompareControls--standard .statsScopeRange .statsScopeSummaryChip--date {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 3px 8px;
+    min-width: 0;
+    height: auto;
+    padding: 2px 0;
+    text-align: left;
+  }
+
+  .statsCompareControls--standard .statsScopeDatePrimary {
+    font-size: 17px;
+    line-height: 1.1;
+  }
+
+  /* The cube art is drawn far wider than its box; size the box to the art so it
+     stays inside the row's border. */
+  .statsCompareControls--standard .statsScopeSummaryChip--eventIcon {
+    margin-left: 0;
+  }
+
+  .statsCompareControls--standard .statsScopeEventIcon {
+    width: 34px;
+    height: 34px;
+    margin-right: 4px;
+  }
+
+  .statsCompareControls--standard .statsScopeEventIcon .puzzle-svg-wrap {
+    transform: scale(0.6);
+    transform-origin: center;
+  }
+
+  /* Everything view: scope on the left, dates on the right, presets below. */
+  .statsScopeRow.statsScopeRow--time {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    box-sizing: border-box;
+    padding: 8px 10px;
+  }
+
+  .statsScopeRow--time .statsScopeSummary {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .statsScopeRow--time .statsScopeRange {
+    justify-self: end;
+    height: auto;
+  }
+
+  .statsScopeRow--time .statsScopeRange .statsScopeSummaryChip--date {
+    align-items: flex-end;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    text-align: right;
+  }
+
+  .statsScopeRow--time .statsScopeDatePrimary {
+    font-size: 17px;
+    line-height: 1.1;
+  }
+
+  .statsScopeRow--time .statsScopeRowActions {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .statsScopeRow--time .statsScopeControls--time {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .statsScopeRow--time .statsScopeControls--time button {
+    flex: 1 1 0;
+    height: 32px;
+    padding: 0 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* Comparing two groups: remove A | link | remove B on one line. */
+  .statsCompareSharedRail {
+    flex-direction: row;
+    gap: 8px;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .statsCompareSharedRail .statsCompareLinkBtn {
+    flex: 1 1 auto;
+    width: auto;
+    min-height: 28px;
+  }
+
+  .statsCompareSharedRail .statsCompareRemoveBtn {
+    width: 44px;
+    height: 28px;
+  }
+
+  .statsTopIdentity--dual {
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+  }
+
+  .statsTopIdentity--dual .ssOverviewMini {
+    height: auto;
+    padding: 7px 10px;
+    justify-content: stretch;
+  }
+
+  .statsTopIdentity--dual .ssOverviewMiniCell {
+    min-width: 0;
+  }
+
+  .lineChartControlsToggle {
+    width: 28px;
+    height: 28px;
+    opacity: 1;
+  }
+}

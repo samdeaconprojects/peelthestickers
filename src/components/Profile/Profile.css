@@ -2088,73 +2088,66 @@
   }
 }
 
+/* Phones: the picture, name and handle take their own row, and the six stat
+   widgets fill the full width underneath so big counts ("58,560", "149h 12m")
+   and long names both fit without cutting off. */
 @media (max-width: 575px) {
   .profileHeader {
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin: 4px 2px 8px;
   }
 
-  /* Name + handle sit under the picture so the 3 widget columns keep their
-     width; the edit-stats button moves beside the picture. */
   .profileAndName {
-    position: relative;
-    flex-direction: column;
-    align-items: flex-start;
-    flex: 0 1 auto;
+    gap: 12px;
   }
 
   .profilePicture {
     zoom: 0.62;
-    margin: 0 0 6px;
+    margin: 0;
   }
 
   .profileNameAndUsername {
-    max-width: 100%;
+    flex: 1 1 auto;
+    gap: 2px;
   }
 
   .profileIdentityRow {
     flex-wrap: wrap;
+    gap: 6px 10px;
   }
 
-  .profileHeaderActions:has(.profileEditStatsButton) {
-    position: absolute;
+  .profileName {
+    max-width: 100%;
+    line-height: 1.15;
+  }
+
+  .profileEditStatsButton {
     top: 0;
-    left: 64px;
-  }
-
-  .profileName {
-    font-size: 15pt;
+    width: 28px;
+    height: 28px;
   }
 
   .widgetBar {
-    flex: 1 0 auto;
+    width: 100%;
     max-width: none;
-  }
-}
-
-/* Narrowest phones: value and sub share the second line ("8  22 following")
-   so each widget column stays slim. */
-@media (max-width: 460px) {
-  .profileName {
-    font-size: 14pt;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .profileUsername {
-    font-size: 0.74rem;
-  }
-
-  .widgetBar {
-    gap: 4px;
-  }
-
+  /* Value and sub share the second line ("8  22 following"). */
   .widget {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "title title"
       "value sub";
-    column-gap: 4px;
+    column-gap: 5px;
+    row-gap: 1px;
     align-items: baseline;
-    padding: 3px 4px;
+    padding: 5px 7px;
+    min-width: 0;
+    box-sizing: border-box;
   }
 
   .widgetLabel {
@@ -2163,17 +2156,42 @@
 
   .widgetTitle {
     grid-area: title;
-    font-size: 0.54rem;
+    font-size: 0.64rem;
   }
 
   .widgetSub {
     grid-area: sub;
-    font-size: 0.54rem;
+    font-size: 0.62rem;
+    white-space: nowrap;
   }
 
   .widgetValue {
     grid-area: value;
-    font-size: 0.7rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+}
+
+/* The scrolling panels fill whatever is left under the header instead of
+   guessing its height, so nothing is cut off above the bottom edge. */
+@media (max-width: 640px) {
+  .profilePage .tabContainer {
+    margin-top: 0;
+  }
+
+  .profilePage .profileContent {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .profilePage .profileStatsPage {
+    max-height: none;
+  }
+
+  .profilePage .tabPanel.postsPanel {
+    box-sizing: border-box;
+    row-gap: 14px;
+    padding: 10px 0;
   }
 }
 
@@ -2543,8 +2561,141 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
-@media (max-width: 370px) {
-  .profileName {
-    font-size: 12pt;
+/* Phone post cards (Social feed, Profile posts, saved solves, posts shared in
+   chat): puzzle, label and time on one row, then the caption, solve boxes, tags,
+   and the date + author, each across the card's full width. Post.js swaps the
+   large scramble drawing for the small header icon at this width. */
+@media (max-width: 640px) {
+  .postShell,
+  .statFeedPost {
+    width: 100%;
+  }
+
+  .post:not(.postTall) {
+    flex-direction: column;
+    align-items: stretch;
+    box-sizing: border-box;
+  }
+
+  .post:has(> .titleAndContent > .postTitle) {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .post:has(> .titleAndContent > .postTitle) .titleAndContent {
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    align-self: stretch;
+  }
+
+  .post .postTitle {
+    height: auto;
+    min-height: 48px;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .postPhoneIcon {
+    width: 48px;
+    height: 44px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .postPhoneIcon .postTallIconGlyph {
+    transform: translate(-4px, 0) scale(0.72);
+  }
+
+  .postPhoneIcon.is-other .postTallIconGlyph {
+    transform: translate(-1px, 1px) scale(0.68);
+  }
+
+  .post .titleText {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.15rem;
+  }
+
+  .post .titleTextLabel {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .post .titleText .titleTextSeparator {
+    display: none;
+  }
+
+  .post .titleTextValue {
+    flex: 0 0 auto;
+    font-size: 1.6rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .post .postCaption--inline {
+    max-width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  .post:not(.postTall) > .postAverageSnapshot,
+  .profileStatsItem--savedAverage .post:not(.postTall) > .postAverageSnapshot {
+    width: 100%;
+    margin: 0;
+    align-self: stretch;
+  }
+
+  /* 3 or 5 solves: one row of equal boxes. */
+  .post:not(.postTall) .postAverageSnapshotGrid--5 {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .post:not(.postTall) .postAverageSnapshotGrid--12 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .post:not(.postTall) .postAverageSnapshotSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .post:not(.postTall) .postAverageSnapshotTime.time-item {
+    height: 32px;
+    min-height: 32px;
+    font-size: 0.95rem;
+  }
+
+  .post:not(.postTall) > .postTitleTags {
+    position: static;
+    order: 1;
+    max-width: 100%;
+  }
+
+  .post:not(.postTall) > .postTitleTags .postTagRow.tagHomeSummary {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .post:not(.postTall) > .dateAndName {
+    order: 2;
+    flex-direction: row;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .post:not(.postTall) .postDate {
+    margin-left: 0;
+    text-align: left;
+    font-size: 0.82rem;
   }
 }

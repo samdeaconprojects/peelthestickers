@@ -1145,3 +1145,28 @@
   opacity: 0.55;
   padding: 2px 4px;
 }
+
+/* Phones: rows of 12 wrap to three lines of four (rows of 5 stay on one line)
+   and the row's average runs full width underneath, so no time is cut off. */
+@media (max-width: 640px) {
+  .timelist-rows-view--12 .timelist-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .timelist-rows-view--5 .timelist-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .timelist-rows-view .timelist-row-cell-wrap {
+    min-width: 0;
+  }
+
+  .timelist-rows-view .timelist-row-average {
+    grid-column: 1 / -1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+  }
+}

@@ -13,6 +13,7 @@ import '../TagBar/TagBar.css';
 import tagBadge from '../../assets/Tag.svg';
 import { getTagChipStyle, getTagColorMapForEvent } from '../TagBar/tagUtils';
 import { getTileTagChips } from '../../utils/profileTileTags';
+import { useIsMobileLayout } from '../../hooks/useMediaQuery';
 
 /* --- helper: add alpha to hex color --- */
 const withAlpha = (hex, alpha = 0.12) => {
@@ -209,6 +210,7 @@ function Post({
   showTags = false,
   tagSlots = null,
 }) {
+  const isPhone = useIsMobileLayout();
   const resolvedPostType = statShare ? "stat-share" : postType;
   const primary = solveList[0] || {};
   const { event, scramble } = primary;
@@ -449,30 +451,38 @@ function Post({
           >
             <div className="titleAndContent">
               <div className="postTitle">
-                <div
-                  className={`postTitleCube ${
-                    nxn
-                      ? "postTitleCube--nxn"
-                      : `postTitleCube--other postTitleCube--${String(event || "333").toLowerCase()}`
-                  }`}
-                >
-                  {nxn ? (
-                    <RubiksCubeSVG
-                      className="postCube"
-                      n={event || "333"}
-                      faces={getScrambledFaces(scramble || "", event || "333")}
-                      isMusicPlayer={false}
-                      isTimerCube={false}
-                    />
-                  ) : (
-                    <PuzzleSVG
-                      event={event || "333"}
-                      scramble={scramble || ""}
-                      isMusicPlayer={false}
-                      isTimerCube={false}
-                    />
-                  )}
-                </div>
+                {isPhone ? (
+                  <div className={`postTallIcon postPhoneIcon ${nxn ? "is-nxn" : "is-other"}`} aria-hidden="true">
+                    <span className="postTallIconGlyph">
+                      <PuzzleSVG event={event || "333"} scramble={scramble || ""} isStatsHeaderIcon />
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    className={`postTitleCube ${
+                      nxn
+                        ? "postTitleCube--nxn"
+                        : `postTitleCube--other postTitleCube--${String(event || "333").toLowerCase()}`
+                    }`}
+                  >
+                    {nxn ? (
+                      <RubiksCubeSVG
+                        className="postCube"
+                        n={event || "333"}
+                        faces={getScrambledFaces(scramble || "", event || "333")}
+                        isMusicPlayer={false}
+                        isTimerCube={false}
+                      />
+                    ) : (
+                      <PuzzleSVG
+                        event={event || "333"}
+                        scramble={scramble || ""}
+                        isMusicPlayer={false}
+                        isTimerCube={false}
+                      />
+                    )}
+                  </div>
+                )}
 
                 <div className="titleText">
                   <span
