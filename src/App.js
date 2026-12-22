@@ -53,6 +53,7 @@ import {
   serializeStatLists,
 } from "./utils/profileStatLists";
 import TagBar from "./components/TagBar/TagBar";
+import tagBadge from "./assets/Tag.svg";
 import { useSettings } from "./contexts/SettingsContext";
 import { DbStatusProvider } from "./contexts/DbStatusContext";
 import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
@@ -132,6 +133,7 @@ import {
   getCubeModelOptionsForEvent as getConfiguredCubeModelOptionsForEvent,
   getEventScopedAlgorithmFields,
   getTagCatalogOptionsForEvent,
+  getTagChipStyle,
   getTagColorMapForEvent,
   getTagScopeEventKey,
   makeEmptyTagSelection,
@@ -1908,7 +1910,6 @@ function App() {
   // remembered for it, or (first time) ask which cube it is.
   // { info, mode: "switch" | "pick", remembered, current }
   const [cubeModelPrompt, setCubeModelPrompt] = useState(null);
-  const [cubeModelPromptChoice, setCubeModelPromptChoice] = useState("");
   const [cubeModelPromptNew, setCubeModelPromptNew] = useState("");
   const [statsSettingsContext, setStatsSettingsContext] = useState({
     eventLabel: currentEvent || "333",
@@ -6974,7 +6975,6 @@ function App() {
         setCubeModelPrompt(null);
         return;
       }
-      setCubeModelPromptChoice(current);
       setCubeModelPromptNew("");
       setCubeModelPrompt({
         info,
@@ -9455,7 +9455,6 @@ function App() {
                 type="button"
                 className="deleteUndoToastAction"
                 onClick={() => {
-                  setCubeModelPromptChoice(p.current || p.remembered);
                   setCubeModelPromptNew("");
                   setCubeModelPrompt({ ...p, mode: "pick" });
                 }}
@@ -9475,65 +9474,79 @@ function App() {
             </div>
           );
         }
-        const NEW = "__new__";
         const options = Array.from(
-          new Set([p.current, ...cubeModelHistoryOptions].map((o) => String(o || "").trim()).filter(Boolean))
-        );
-        const choosingNew = cubeModelPromptChoice === NEW || options.length === 0;
-        const chosen = choosingNew ? cubeModelPromptNew.trim() : cubeModelPromptChoice;
+          new Set(
+            [
+              p.current,
+              ...(mergedHomeTagOptions?.CubeModel || []),
+              ...cubeModelHistoryOptions,
+            ]
+              .map((o) => String(o || "").trim())
+              .filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b));
+        const newModel = cubeModelPromptNew.trim();
         return (
           <form
-            className="deleteUndoToast methodPromptToast cubeModelPromptToast"
+            className="deleteUndoToast cubeModelPromptToast"
             role="dialog"
             aria-label="Which cube is this?"
             onSubmit={(e) => {
               e.preventDefault();
-              if (chosen) answerCubeModelPrompt(chosen);
+              if (newModel) answerCubeModelPrompt(newModel);
             }}
           >
-            <div className="deleteUndoToastText">Which cube is {cubeName}?</div>
-            {options.length > 0 && (
-              <select
-                className="cubeModelPromptSelect"
-                value={choosingNew ? NEW : cubeModelPromptChoice}
-                onChange={(e) => setCubeModelPromptChoice(e.target.value)}
-                aria-label="Cube model"
+            <div className="cubeModelPromptHeader">
+              <div className="deleteUndoToastText">Which cube is {cubeName}?</div>
+              <button
+                type="button"
+                className="tagHomeClose"
+                onClick={() => setCubeModelPrompt(null)}
+                aria-label="Not now"
+                title="Not now (asks again next time it connects)"
               >
-                {!cubeModelPromptChoice && <option value="">Pick a cube…</option>}
-                {options.map((o) => (
-                  <option key={o} value={o}>{o}</option>
+                x
+              </button>
+            </div>
+            {options.length > 0 && (
+              <div className="tagEditorOptions cubeModelPromptOptions">
+                {options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className={`tagEditorOption ${option === p.current ? "is-active" : ""}`}
+                    style={getTagChipStyle(
+                      "CubeModel",
+                      option,
+                      currentTagColors,
+                      user?.Color || user?.color || "#2EC4B6"
+                    )}
+                    onClick={() => answerCubeModelPrompt(option)}
+                    title={`Tag the next solves ${option} and remember it for ${cubeName}`}
+                  >
+                    <span className="tagHomeChipIconWrap" aria-hidden="true">
+                      <img src={tagBadge} alt="" className="tagHomeChipIcon" />
+                    </span>
+                    <span className="tagHomeChipText">
+                      <span className="tagHomeChipValue">{option}</span>
+                    </span>
+                  </button>
                 ))}
-                <option value={NEW}>New cube…</option>
-              </select>
+              </div>
             )}
-            {choosingNew && (
+            <div className="tagEditorInputRow">
               <input
                 type="text"
-                className="cubeModelPromptInput"
+                className="tagEditorInput"
                 value={cubeModelPromptNew}
                 onChange={(e) => setCubeModelPromptNew(e.target.value)}
-                placeholder="Cube model, e.g. GAN 12 UI"
+                placeholder="New cube, e.g. GAN 12 UI"
                 aria-label="New cube model"
-                autoFocus
               />
-            )}
-            <button
-              type="submit"
-              className="deleteUndoToastAction"
-              disabled={!chosen}
-              title={chosen ? `Tag the next solves ${chosen} and remember it for ${cubeName}` : undefined}
-            >
-              Use
-            </button>
-            <button
-              type="button"
-              className="deleteUndoToastDismiss"
-              onClick={() => setCubeModelPrompt(null)}
-              aria-label="Not now"
-              title="Not now (asks again next time it connects)"
-            >
-              x
-            </button>
+              <button type="submit" className="tagEditorAddBtn" disabled={!newModel}>
+                Apply
+              </button>
+            </div>
           </form>
         );
       })()}

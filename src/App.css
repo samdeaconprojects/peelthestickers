@@ -128,24 +128,36 @@ button:hover {
   max-width: min(520px, calc(100vw - 24px));
 }
 
-.cubeModelPromptSelect,
-.cubeModelPromptInput {
+.cubeModelPromptToast {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(360px, calc(100vw - 36px));
+  box-sizing: border-box;
+}
+
+.cubeModelPromptHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cubeModelPromptHeader .tagHomeClose {
+  flex: 0 0 auto;
+}
+
+/* Padding leaves room for the chips' hover lift inside the scroll area. */
+.cubeModelPromptOptions {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 2px 2px 4px;
+}
+
+.cubeModelPromptToast .tagEditorInput {
   min-width: 0;
-  max-width: 220px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.25);
-  color: #ffffff;
-  font: inherit;
-  font-size: 14px;
 }
 
-.cubeModelPromptSelect option {
-  color: #111111;
-}
-
-.cubeModelPromptToast .deleteUndoToastAction:disabled {
+.cubeModelPromptToast .tagEditorAddBtn:disabled {
   opacity: 0.4;
   cursor: default;
 }
