@@ -12,6 +12,7 @@ import { getSmartCubeProviderLabel } from '../../smart/smartCubeProviderMeta';
 import SolveStepBar, { STEP_BAR_SLOT_ID } from './SolveStepBar';
 import ResetIcon from '../../assets/Flip.svg';
 import { SOLVED as SOLVED_FACELETS, applyAlg as applyAlgToFacelets, applyMove as applyMoveToFacelets, isSolved as isFaceletStateSolved } from '../../smart/recon/cube3';
+import { bluetoothUnavailableReason } from '../../smart/bluetoothSupport';
 import { createScrambleGuide } from '../../smart/scrambleGuide';
 import { buildSmartRecord, recordElapsedMs } from '../../smart/recon/solveRecord';
 
@@ -304,6 +305,8 @@ function Timer({
   const [cubeConnected, setCubeConnected] = useState(false);
   const [cubeConnecting, setCubeConnecting] = useState(false);
   const [cubeDot, setCubeDot] = useState('disconnected');
+  // Shown under the connect button when this browser has no Bluetooth.
+  const [bluetoothNotice, setBluetoothNotice] = useState('');
 
   const [cubeArmed, setCubeArmed] = useState(false);
   const [cubeSolving, setCubeSolving] = useState(false);
@@ -897,6 +900,10 @@ function Timer({
 
   const connectCube = async () => {
     if (cubeConnecting) return;
+
+    const unavailable = bluetoothUnavailableReason();
+    setBluetoothNotice(unavailable);
+    if (unavailable) return;
 
     setCubeFatalError(null);
     setCubeConnecting(true);
@@ -1669,6 +1676,12 @@ function Timer({
       ? { color: "#2EC4B6", transition: "color 120ms linear" }
       : undefined;
 
+  const connectGanTimer = () => {
+    const unavailable = bluetoothUnavailableReason();
+    setBluetoothNotice(unavailable);
+    if (!unavailable) connectGan();
+  };
+
   const showGanControls = isGanMode && !inPlayerBar;
   const showCubeControls = isCubeMode && !inPlayerBar;
 
@@ -1838,7 +1851,7 @@ function Timer({
               <div className="gan-controls">
                 {!ganConnected ? (
                   <button
-                    onClick={connectGan}
+                    onClick={connectGanTimer}
                     disabled={ganConnecting}
                     style={{ opacity: ganConnecting ? 0.6 : 1 }}
                   >
@@ -1914,6 +1927,10 @@ function Timer({
                   </div>
                 )}
               </div>
+            )}
+
+            {hasSideControls && bluetoothNotice && (
+              <div className="gan-side-controls__notice" role="status">{bluetoothNotice}</div>
             )}
           </div>
 

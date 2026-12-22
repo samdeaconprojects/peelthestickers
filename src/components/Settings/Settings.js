@@ -1738,7 +1738,8 @@ function Settings({
                 your cube in the browser's Bluetooth list and the right connection is
                 used. If a MoYu cube is found but won't sync, allow the browser's
                 Bluetooth "device advertisements" permission (Chrome) or pair the cube
-                once so its address is known.
+                once so its address is known. On iPhone and iPad, open the site in the
+                Bluefy app: Safari and Chrome there can't use Bluetooth.
               </div>
             ) : null}
 

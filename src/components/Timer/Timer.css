@@ -399,8 +399,45 @@
   margin-bottom: 0;
 }
 
+/* Why the connect button can't work in this browser. */
+.gan-side-controls__notice {
+  max-width: 260px;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.85);
+}
+
 /* Phone layout: centered timer, keypad that fits the screen width. */
 @media (max-width: 640px) {
+  /* In the page flow above the digits: the tag chips fill the gap under the
+     scramble here, and would cover controls placed there. */
+  .gan-side-controls,
+  .gan-side-controls--measured,
+  .gan-side-controls--beside {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    margin-top: 0;
+  }
+
+  .gan-side-controls .gan-controls {
+    margin: 10px 0 0;
+    opacity: 0.9;
+  }
+
+  .gan-side-controls .gan-controls button {
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+
+  .gan-side-controls__notice {
+    max-width: 300px;
+    font-size: 13px;
+  }
+
   .manual-entry-container {
     width: 100%;
     margin-right: 0;
