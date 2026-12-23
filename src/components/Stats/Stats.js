@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useEffect, useState, useRef } from "react";
+import React, { startTransition, useMemo, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./Stats.css";
 
@@ -20,12 +20,16 @@ import TagBreakdownPie from "./TagBreakdownPie";
 import StepSplits from "./StepSplits";
 import StatFocusModal from "./StatFocusModal";
 import { computeSolveIndexOffset } from "./solveIndexOffset";
+import { LARGE_SOLVE_FRAME, findLastSolvesStartDay } from "./lastSolvesDayRange";
 import AllEventsTimeMatrix from "./AllEventsTimeMatrix";
 import Detail from "../Detail/Detail";
 import AverageDetailModal from "../Detail/AverageDetailModal";
 import { calculateAverage, formatTime } from "../TimeList/TimeUtils";
 import TagBar from "../TagBar/TagBar";
 import PuzzleSVG from "../PuzzleSVGs/PuzzleSVG";
+import { EventOptionVisual, getEventAccent } from "../EventSelector";
+import { getRelayEventName, isRelayEventId } from "../../defaultEvents";
+import { buildScopeEventSections } from "./scopeEventSections";
 import PtsLinkStatsIcon from "../../assets/ptsLinkStats.svg";
 import tagBadge from "../../assets/Tag.svg";
 
@@ -81,6 +85,9 @@ import {
 const ALL_EVENTS = "__all_events__";
 const ALL_SESSIONS = "__all_sessions__";
 const ALL_TIME_START_DAY = "1900-01-01";
+// One shared empty list for memoized cards: a fresh [] on every render counts as
+// a change and redraws every chart, which freezes the page with thousands of solves.
+const NO_ITEMS = [];
 const DEFAULT_HEATMAP_PALETTE = "default";
 const PROFILE_PALETTE = "profile";
 // Not a stored palette: "follow the selected tag's color" in the Color picker.
@@ -434,7 +441,7 @@ function getEventDisplayMeta(eventValue) {
   };
 
   return {
-    label: labelMap[eventKey] || eventKey,
+    label: labelMap[eventKey] || getRelayEventName(eventKey) || eventKey,
     puzzleEvent: eventKey,
   };
 }
@@ -1846,6 +1853,7 @@ function Stats({
   sessions,
   settings = {},
   sessionsList = [],
+  customEvents = NO_ITEMS,
   tagConfig = DEFAULT_TAG_CONFIG,
   tagCatalog = { Global: {}, ByEvent: {} },
   tagColorCatalog = { Global: {}, ByEvent: {} },
@@ -2383,6 +2391,33 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       .join(",");
   }, [solveScopeSessions]);
 
+  // The page under the scope popup is not redrawn while the popup is open, and a
+  // scope change made from the top bar paints its control before the charts:
+  // drawing them takes seconds with thousands of solves in view. While held, the
+  // last drawn page stays up; it is redrawn in a transition once released.
+  const scopeModalOpen = !!scopeModalState;
+  const scopeDrawKey = [solveScopeSessionKey, scopeSessions.mode, statsViewMode, hasActiveDateFilter].join("::");
+  const [drawnScope, setDrawnScope] = useState({ key: scopeDrawKey, modalOpen: false });
+  const statsBodyHeld = scopeModalOpen || drawnScope.modalOpen || drawnScope.key !== scopeDrawKey;
+  // Multi-event loads wait for the popup to close, so trying options is free.
+  const scopeLoadsPaused = scopeModalOpen && statsViewMode === "time" && drawnScope.key !== scopeDrawKey;
+  const drawnPageRef = useRef(null);
+  useEffect(() => {
+    if (scopeModalOpen) {
+      setDrawnScope((prev) => (prev.modalOpen ? prev : { ...prev, modalOpen: true }));
+      return undefined;
+    }
+    // A moment for the popup to go and the control to change on screen first.
+    const timer = window.setTimeout(() => {
+      startTransition(() =>
+        setDrawnScope((prev) =>
+          !prev.modalOpen && prev.key === scopeDrawKey ? prev : { key: scopeDrawKey, modalOpen: false }
+        )
+      );
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [scopeDrawKey, scopeModalOpen]);
+
   const timeScopeCacheIdentity = useMemo(() => {
     return [
       solveScopeSessionKey || "*",
@@ -2465,9 +2500,11 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           .map(normalizeSolve)
           .filter(Boolean)
           .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime());
-        setMultiIndexSolves(solves);
-        setMultiIndexError(false);
-        setMultiIndexKey(multiIndexRequestKey);
+        startTransition(() => {
+          setMultiIndexSolves(solves);
+          setMultiIndexError(false);
+          setMultiIndexKey(multiIndexRequestKey);
+        });
       })
       .catch((error) => {
         if (cancelled) return;
@@ -2477,7 +2514,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         setMultiIndexKey(multiIndexRequestKey);
       })
       .finally(() => {
-        if (!cancelled) setLoadingMultiIndex(false);
+        if (!cancelled) startTransition(() => setLoadingMultiIndex(false));
       });
     return () => {
       cancelled = true;
@@ -2975,6 +3012,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   );
 
   useEffect(() => {
+    if (scopeLoadsPaused) return undefined;
     const userID = user?.UserID;
     if (!userID || statsViewMode !== "time") {
       setCachedEventMatrixStats({});
@@ -3003,21 +3041,21 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         );
 
         if (cancelled) return;
-        setCachedEventMatrixStats(Object.fromEntries(items));
+        startTransition(() => setCachedEventMatrixStats(Object.fromEntries(items)));
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to load cached event matrix stats:", error);
           setCachedEventMatrixStats({});
         }
       } finally {
-        if (!cancelled) setLoadingEventMatrixStats(false);
+        if (!cancelled) startTransition(() => setLoadingEventMatrixStats(false));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [user?.UserID, statsViewMode, timeViewMainSessionsOnly, timeViewMatrixEvents, timeViewMatrixEventsKey]);
+  }, [scopeLoadsPaused, user?.UserID, statsViewMode, timeViewMainSessionsOnly, timeViewMatrixEvents, timeViewMatrixEventsKey]);
 
   const loadInitialSolves = useCallback(async () => {
     const userID = user?.UserID;
@@ -3229,6 +3267,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   ]);
 
   useEffect(() => {
+    if (scopeLoadsPaused) return undefined;
     if (!canUseBucketRange || !dayBucketRangeRequestKey) {
       setDayBucketRangeData({ items: [], aggregateSummary: null, scope: "" });
       setDayBucketRangeKey("");
@@ -3292,6 +3331,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     dayBucketRangeKey,
     dayBucketRangeRequestKey,
     effectiveTimeZone,
+    scopeLoadsPaused,
     user?.UserID,
   ]);
 
@@ -3446,8 +3486,11 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         return ta - tb;
       });
 
-      setTimeScopeSolves(merged);
-      setTimeScopeCacheKey(cacheKey);
+      // Redrawing the charts for these is slow; a transition keeps clicks working meanwhile.
+      startTransition(() => {
+        setTimeScopeSolves(merged);
+        setTimeScopeCacheKey(cacheKey);
+      });
       return true;
     } catch (error) {
       console.error("Failed to load time-view solve scope:", error);
@@ -3455,7 +3498,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       setTimeScopeCacheKey("");
       return false;
     } finally {
-      setLoadingTimeScope(false);
+      startTransition(() => setLoadingTimeScope(false));
     }
   }, [
     normalizeSolve,
@@ -3591,9 +3634,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     (rawRangeViewActive || hasActiveTagFilter || wantsPeriodAwareEventMatrix);
 
   useEffect(() => {
-    if (!wantsRawTimeScope) return;
+    if (!wantsRawTimeScope || scopeLoadsPaused) return;
     loadTimeScopeSolves();
-  }, [loadTimeScopeSolves, wantsRawTimeScope]);
+  }, [loadTimeScopeSolves, scopeLoadsPaused, wantsRawTimeScope]);
 
   useEffect(() => {
     if (hasActiveTagFilter) {
@@ -5090,7 +5133,12 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       const nextMulti = events === ALL_EVENTS || nextList.length > 1;
       const nextView = nextMulti || nextPairs.length > 1 ? "time" : "standard";
 
-      if (nextView === "time" && wantsRawTimeScope) {
+      // Only a window wider than Everything opens on by itself is worth asking about.
+      const usualRange = getDefaultOverallRange(sessionsList);
+      const isWideScan =
+        getInclusiveDaySpan(dateFilterStart, dateFilterEnd) >
+        getInclusiveDaySpan(usualRange.start, usualRange.end);
+      if (nextView === "time" && wantsRawTimeScope && isWideScan && !range) {
         const approved = await warnBeforeSolveScan({
           title: "Load new scope?",
           intro: "Changing the scope loads every solve in it so the charts can rebuild.",
@@ -5531,6 +5579,103 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     [DEFAULT_IN_VIEW, applyPrimaryDateRange, hasActiveDateFilter, statsViewMode]
   );
 
+  // Whether the page already shows exactly "Last n" with every solve, so picking
+  // it again has nothing to load or redraw. A session with fewer than n solves
+  // counts once all of them are in view.
+  const isCurrentIndexFrame = (n) => {
+    if (hasActiveDateFilter) return false;
+    if (statsViewMode === "time") return hasMultiIndexSolves && n === multiIndexN;
+    if (currentPage !== 0 || pendingIndexTargetRef.current || loadingInitial || loadingMore) return false;
+    if (n === solvesPerPage) return true;
+    const loaded = activeStandardSolves.length;
+    return loaded > 0 && (isAllLoaded || !hasMoreOlder) && n >= loaded && solvesPerPage >= loaded;
+  };
+
+  // "Last N" as day buckets: per-day totals say which day the last N solves
+  // start on, and that date range is then drawn from buckets without loading a
+  // solve. Only where buckets exist: one event's Main (or every) session, no tags.
+  const canUseIndexFrameBuckets =
+    statsViewMode === "standard" &&
+    !!primaryBucketScopeQuery &&
+    canUseDayBucketScope({
+      userID: user?.UserID,
+      hasActiveTagFilter,
+      statsViewMode,
+      hasActiveDateFilter: true,
+      isAllEventsMode,
+      isAllSessionsMode,
+      sessionId,
+    });
+  // The question asked before showing more than LARGE_SOLVE_FRAME solves:
+  // { n, closeAfter, loading: "" | "buckets" | "all", error } while it is open.
+  const [indexLoadChoice, setIndexLoadChoice] = useState(null);
+  const indexBucketTokenRef = useRef(0);
+  const cancelIndexLoadChoice = useCallback(() => {
+    indexBucketTokenRef.current += 1;
+    setIndexLoadChoice(null);
+  }, []);
+  // A different scope makes the question, and any lookup behind it, stale.
+  useEffect(() => {
+    cancelIndexLoadChoice();
+  }, [cancelIndexLoadChoice, scopeEvents, scopeSessions, tagFilterSelection]);
+  // Every solve: drawing them blocks the page, so the loading text gets a
+  // moment to paint first. It clears together with the finished render.
+  const handleSetIndexFrameAll = useCallback(
+    (n) => {
+      const token = ++indexBucketTokenRef.current;
+      setIndexLoadChoice((prev) => (prev ? { ...prev, loading: "all", error: false } : prev));
+      window.setTimeout(() => {
+        if (indexBucketTokenRef.current === token) handleSetIndexFrame(n);
+      }, 50);
+    },
+    [handleSetIndexFrame]
+  );
+  // Several events load their own way; done once the asked-for N has landed.
+  useEffect(() => {
+    if (!hasMultiIndexSolves) return;
+    setIndexLoadChoice((prev) => (prev?.loading === "all" && prev.n === multiIndexN ? null : prev));
+  }, [hasMultiIndexSolves, indexLoadChoice, multiIndexN]);
+
+  const handleSetIndexFrameBuckets = useCallback(
+    async (n) => {
+      const token = ++indexBucketTokenRef.current;
+      setIndexLoadChoice((prev) => (prev ? { ...prev, loading: "buckets", error: false } : prev));
+      try {
+        const today = getTodayLocalDayKey();
+        const data = await getDayBuckets(user.UserID, {
+          event: bucketScopeQuery.event,
+          events: bucketScopeQuery.events,
+          mainOnly: bucketScopeQuery.mainOnly,
+          startDay: ALL_TIME_START_DAY,
+          endDay: today,
+          timeZone: effectiveTimeZone,
+        });
+        if (indexBucketTokenRef.current !== token) return false;
+        const startDay = findLastSolvesStartDay(data?.items, n);
+        if (!startDay) throw new Error("No day buckets for this scope");
+        pendingIndexTargetRef.current = null;
+        setSelectedTimeDay("");
+        setPreferRawDateRangeView(false);
+        await applyPrimaryDateRange(startDay, today);
+        setIndexLoadChoice(null);
+        return true;
+      } catch (error) {
+        if (indexBucketTokenRef.current !== token) return false;
+        console.error("Failed to find the last solves' days:", error);
+        setIndexLoadChoice((prev) => (prev ? { ...prev, loading: "", error: true } : prev));
+        return false;
+      }
+    },
+    [
+      applyPrimaryDateRange,
+      bucketScopeQuery.event,
+      bucketScopeQuery.events,
+      bucketScopeQuery.mainOnly,
+      effectiveTimeZone,
+      user?.UserID,
+    ]
+  );
+
   useEffect(() => {
     const target = pendingIndexTargetRef.current;
     if (!target || hasActiveDateFilter || !isSolveLevelMode || loadingInitial || loadingMore) return;
@@ -5538,6 +5683,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       pendingIndexTargetRef.current = null;
       setSolvesPerPage(Math.max(1, Math.min(target, activeStandardSolves.length || target)));
       setCurrentPage(0);
+      setIndexLoadChoice((prev) => (prev?.loading === "all" ? null : prev));
       return;
     }
     void appendOlderSessionPages({ minSolveCount: target });
@@ -7113,6 +7259,70 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     selectedSessionDisplay,
   ]);
 
+  // Stat group B's series per chart, kept stable so an unrelated state change
+  // (opening the scope popup, say) doesn't redraw every solve.
+  const compareSeriesLabel = compareLegendItems[1]?.label || "Compare";
+  const lineComparisonSeries = useMemo(
+    () =>
+      compareEnabled
+        ? [
+            {
+              id: "compare",
+              label: compareSeriesLabel,
+              solves: useCompareBucketBackedRange ? NO_ITEMS : compareVisiblePageFilteredRawSolves,
+              bucketItems: useCompareBucketBackedRange ? activeCompareBucketItems : NO_ITEMS,
+              style: compareStyle,
+            },
+          ]
+        : NO_ITEMS,
+    [
+      activeCompareBucketItems,
+      compareEnabled,
+      compareSeriesLabel,
+      compareStyle,
+      compareVisiblePageFilteredRawSolves,
+      useCompareBucketBackedRange,
+    ]
+  );
+  const percentComparisonSeries = useMemo(
+    () =>
+      compareEnabled
+        ? [
+            {
+              id: "compare",
+              label: compareSeriesLabel,
+              solves: compareVisiblePageFilteredRawSolves,
+              style: compareStyle,
+            },
+          ]
+        : NO_ITEMS,
+    [compareEnabled, compareSeriesLabel, compareStyle, compareVisiblePageFilteredRawSolves]
+  );
+  const barComparisonSeries = useMemo(
+    () =>
+      compareEnabled
+        ? [
+            {
+              id: "compare",
+              label: compareSeriesLabel,
+              solves: useCompareBucketBackedRange ? NO_ITEMS : compareVisiblePageFilteredRawSolves,
+              histogramCounts: useCompareBucketBackedRange
+                ? activeCompareBucketSummary?.HistogramBySecond || null
+                : null,
+              style: compareStyle,
+            },
+          ]
+        : NO_ITEMS,
+    [
+      activeCompareBucketSummary,
+      compareEnabled,
+      compareSeriesLabel,
+      compareStyle,
+      compareVisiblePageFilteredRawSolves,
+      useCompareBucketBackedRange,
+    ]
+  );
+
   const cardDefinitions = useMemo(() => {
     const sharedScope = isAllEventsMode ? "all-events" : isAllSessionsMode ? "all-sessions" : "session";
     const baseSummaryRender = {
@@ -8169,9 +8379,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             solves={visiblePageFilteredRawSolves}
             overallStats={renderedOverallStats}
             bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-            bucketItems={useBucketBackedRange ? activeBucketItems : []}
+            bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
             allEventsBreakdown={statsViewMode === "time" ? null : isAllEventsMode ? allEventsBreakdown : null}
-            eventBreakdownData={statsViewMode === "time" ? timeViewEventBreakdownData : []}
+            eventBreakdownData={statsViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
             mode={summaryMode}
             loadedSolveCount={loadedSolveCountForSummary}
             solveIndexOffset={summarySolveIndexOffset}
@@ -8214,7 +8424,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                         solves={compareVisiblePageFilteredRawSolves}
                         overallStats={compareOverallStats}
                         bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
-                        bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : []}
+                        bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : NO_ITEMS}
                         allEventsBreakdown={null}
                         mode="session"
                         loadedSolveCount={compareFilteredRawSolves.length}
@@ -8256,7 +8466,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           <LineChart
             user={user}
             solves={compareEnabled ? comparisonPrimarySolves : timeViewLineSolves}
-            bucketItems={useBucketBackedRange ? activeBucketItems : []}
+            bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
             comparisonSeries={
               compareEnabled
                 ? [
@@ -8268,7 +8478,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                       style: compareStyle,
                     },
                   ]
-                : []
+                : NO_ITEMS
             }
             seriesStyle={primaryCompareStyle}
             legendItems={compareLegendItems}
@@ -8327,7 +8537,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                           style: compareStyle,
                         },
                       ]
-                    : []
+                    : NO_ITEMS
                 }
                 legendItems={compareLegendItems}
                 title="Solves Distribution by Time"
@@ -8354,7 +8564,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                       style: compareStyle,
                     },
                   ]
-                : []
+                : NO_ITEMS
             }
             seriesStyle={primaryCompareStyle}
             legendItems={compareLegendItems}
@@ -8675,8 +8885,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     indexDraftPendingRef.current = false;
     setIndexDraftText(null);
     setIndexDraftAsk(null);
+    cancelIndexLoadChoice();
     setScopeModalState(null);
-  }, []);
+  }, [cancelIndexLoadChoice]);
 
   const closeScopeModal = useCallback(() => {
     if (indexDraftPendingRef.current) {
@@ -8805,24 +9016,58 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     </span>
   );
 
-  const renderMultiEventPicker = (picker, scopeKey, accentColor) => (
+  // Puzzle cards grouped the way the event selector groups them.
+  const renderEventSections = ({ events, scopeKey, isActive, onPick, onOnly = null }) =>
+    buildScopeEventSections(events, customEvents).map((section) => (
+      <div key={`${scopeKey}-events-${section.key}`} className="statsScopeEventSection">
+        {section.label ? <div className="statsScopeMultiGroupLabel">{section.label}</div> : null}
+        {section.rows.map((row) => (
+          <div key={row.key} className={`event-gallery ${row.className} event-gallery-row`}>
+            {row.events.map((event) => {
+              const active = isActive(event.id);
+              return (
+                <span key={event.id} className="statsScopeMultiChip statsScopeEventCard">
+                  <button
+                    type="button"
+                    className={`event-card ${active ? "active" : ""}`}
+                    style={{ "--event-accent": getEventAccent(event.id) }}
+                    aria-pressed={active}
+                    title={event.name}
+                    onClick={() => onPick(event.id)}
+                  >
+                    <EventOptionVisual eventId={event.id} eventName={event.name} />
+                  </button>
+                  {onOnly ? (
+                    <button
+                      type="button"
+                      className="statsScopeOnlyBtn"
+                      onClick={() => onOnly(event.id)}
+                      title={`Only ${event.name}`}
+                    >
+                      only
+                    </button>
+                  ) : null}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    ));
+
+  const renderMultiEventPicker = (picker, scopeKey) => (
     <div className="statsScopeMultiPicker">
       <div className="statsScopeMultiActions">
         <button type="button" className="statsScopeMultiAction" onClick={picker.onAll}>All events</button>
         <button type="button" className="statsScopeMultiAction" onClick={picker.onInvert}>Invert</button>
       </div>
-      <div className="statsScopeChipGrid">
-        {picker.items.map((item) =>
-          renderScopeChip({
-            key: `${scopeKey}-event-${item.key}`,
-            label: item.label,
-            active: item.active,
-            onToggle: () => picker.onToggle(item.key),
-            onOnly: () => picker.onOnly(item.key),
-            accentColor,
-          })
-        )}
-      </div>
+      {renderEventSections({
+        events: picker.items.map((item) => item.key),
+        scopeKey,
+        isActive: (ev) => picker.items.some((item) => item.key === ev && item.active),
+        onPick: picker.onToggle,
+        onOnly: picker.onOnly,
+      })}
     </div>
   );
 
@@ -8865,19 +9110,98 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   );
 
   const INDEX_FRAME_PRESETS = [50, 100, 500, 1000, 5000];
+  // Over LARGE_SOLVE_FRAME solves asks how to show them first; the rest apply.
+  // Returns whether the pick was applied right away.
+  const pickIndexFrame = (frame, n, closeAfter = false) => {
+    cancelIndexLoadChoice();
+    if (n > LARGE_SOLVE_FRAME) {
+      setIndexLoadChoice({ n, closeAfter, loading: "", error: false });
+      return false;
+    }
+    if (!frame.isCurrent(n)) frame.onPick(n);
+    return true;
+  };
+  const renderIndexLoadChoice = (frame, accentColor) => {
+    if (!indexLoadChoice) return null;
+    const { n, closeAfter, loading, error } = indexLoadChoice;
+    const countText = n.toLocaleString();
+    const showingAll = !loading && frame.isCurrent(n);
+    return (
+      <div className="statsScopeLoadChoice" role="group" aria-label={`Show the last ${countText} solves as`}>
+        <div className="statsScopeLoadChoiceTitle">Show the last {countText} solves as</div>
+        <div className="statsScopeLoadChoiceOptions">
+          {frame.onPickBuckets ? (
+            <button
+              type="button"
+              className="statsScopeLoadChoiceOption"
+              style={{ borderColor: accentColor, background: `${accentColor}22` }}
+              disabled={!!loading}
+              onClick={async () => {
+                const applied = await frame.onPickBuckets(n);
+                if (applied && closeAfter) forceCloseScopeModal();
+              }}
+            >
+              <span>{loading === "buckets" ? "Loading day buckets…" : "Day buckets"}</span>
+              <small>Fast. Grouped by day, rounded up to whole days.</small>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="statsScopeLoadChoiceOption"
+            disabled={!!loading}
+            onClick={() => {
+              if (showingAll) {
+                cancelIndexLoadChoice();
+                if (closeAfter) forceCloseScopeModal();
+              } else if (closeAfter) {
+                frame.onPick(n);
+                forceCloseScopeModal();
+              } else {
+                frame.onPickAll(n);
+              }
+            }}
+          >
+            <span>{loading === "all" ? `Loading ${countText} solves…` : "All solves"}</span>
+            <small>
+              {loading === "all"
+                ? "The page may pause while it draws them."
+                : showingAll
+                ? "Showing now."
+                : "Slower. Loads and draws every solve."}
+            </small>
+          </button>
+          {loading !== "all" ? (
+            <button type="button" className="statsScopeIndexDiscard" onClick={cancelIndexLoadChoice}>
+              Cancel
+            </button>
+          ) : null}
+        </div>
+        {!frame.onPickBuckets ? (
+          <div className="statsScopeLoadChoiceNote">
+            Day buckets only cover one event without tags, in its Main session or all sessions.
+          </div>
+        ) : null}
+        {error ? (
+          <div className="statsScopeLoadChoiceNote" role="alert">
+            Couldn't load the day buckets. Try again, or load all solves.
+          </div>
+        ) : null}
+      </div>
+    );
+  };
   const renderIndexFramePicker = (frame, scopeKey, accentColor) => (
     <div className="statsScopeMultiPicker statsScopeIndexFrame">
       <div className="statsScopeMultiGroupLabel">Last solves</div>
       <div className="statsScopeChipGrid">
         {INDEX_FRAME_PRESETS.map((n) => {
-          const active = frame.active && frame.n === n;
+          const active = indexLoadChoice ? indexLoadChoice.n === n : frame.active && frame.n === n;
           return (
             <button
               key={`${scopeKey}-index-${n}`}
               type="button"
               className={`statsScopeChip ${active ? "active" : ""}`}
               style={active ? { borderColor: accentColor, background: `${accentColor}22` } : undefined}
-              onClick={() => frame.onPick(n)}
+              onClick={() => pickIndexFrame(frame, n)}
             >
               Last {n.toLocaleString()}
             </button>
@@ -8900,11 +9224,11 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           const applyDraft = () => {
             if (pendingN == null) return;
             const closeAfter = indexDraftAsk === "close";
-            frame.onPick(pendingN);
+            const applied = pickIndexFrame(frame, pendingN, closeAfter);
             indexDraftPendingRef.current = false;
             setIndexDraftText(null);
             setIndexDraftAsk(null);
-            if (closeAfter) forceCloseScopeModal();
+            if (applied && closeAfter) forceCloseScopeModal();
           };
           const discardDraft = () => {
             const closeAfter = indexDraftAsk === "close";
@@ -8976,6 +9300,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           );
         })()}
       </div>
+      {renderIndexLoadChoice(frame, accentColor)}
       {frame.isMulti ? (
         <div className="statsScopeMultiActions">
           <button
@@ -9137,7 +9462,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         key: "event",
         caption: multiEvent?.isMulti ? "Events" : "Event",
         value: eventBarLabel,
-        icon: eventMeta.puzzleEvent ? (
+        icon: eventMeta.puzzleEvent && !isRelayEventId(eventMeta.puzzleEvent) ? (
           <span
             className={`statsScopeEventIcon statsScopeBarEventIcon ${eventMeta.puzzleEvent === "333OH" ? "statsScopeEventIcon--oh" : ""}`}
             aria-hidden="true"
@@ -9300,20 +9625,13 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           className="detailPopupContent statsScopeModal statsScopeModal--bar"
           style={{
             "--scope-accent": accentColor,
+            "--es-accent": accentColor,
             "--scope-accent-soft": `${accentColor}1f`,
             "--scope-accent-mid": `${accentColor}55`,
           }}
         >
           <div className="statsScopeBarWrap">
             <div className="statsScopeBar" role="tablist" aria-label="Scope settings">
-              <div className="statsScopeBarCell statsScopeBarCell--scope" title={subtitle}>
-                <span className="statsScopeBarDot" aria-hidden="true" />
-                <span className="statsScopeBarText">
-                  <span className="statsScopeBarCaption">Stats</span>
-                  <span className="statsScopeBarValue">{title}</span>
-                </span>
-              </div>
-
               {hasLevelToggle ? (
                 <div className="statsScopeBarCell statsScopeBarCell--level">
                   <div className="statsScopeBarLevel" role="radiogroup" aria-label="View by">
@@ -9376,26 +9694,33 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
           <div className="statsScopePanel" role="tabpanel">
             <div className="statsScopePanelHead">
-              <h3>{activeCell.caption.replace(/ · \d+$/, "")}</h3>
+              <h3>
+                {/* Two groups on the page: say which one this popup edits. */}
+                {title === "Scope" ? "" : `${title} · `}
+                {activeCell.caption.replace(/ · \d+$/, "")}
+              </h3>
               {panelHints[activePanelKey] ? <p>{panelHints[activePanelKey]}</p> : null}
             </div>
 
-            {activePanelKey === "event" && multiEvent && renderMultiEventPicker(multiEvent, scopeKey, accentColor)}
+            {activePanelKey === "event" && multiEvent && renderMultiEventPicker(multiEvent, scopeKey)}
             {activePanelKey === "event" && !multiEvent && (
-              <div className="statsScopeChipGrid">
-                {eventItems.map((eventKey) => {
-                  const label = eventKey === ALL_EVENTS ? "All Events" : getEventDisplayMeta(eventKey).label;
-                  const active = eventValue === eventKey;
-                  return (
+              <div className="statsScopeMultiPicker">
+                {eventItems.includes(ALL_EVENTS) ? (
+                  <div className="statsScopeMultiActions">
                     <button
-                      key={`${scopeKey}-event-${eventKey}`}
                       type="button"
-                      className={`statsScopeChip ${active ? "active" : ""}`}
-                      onClick={() => onEventChange(eventKey)}
+                      className={`statsScopeMultiAction ${eventValue === ALL_EVENTS ? "active" : ""}`}
+                      onClick={() => onEventChange(ALL_EVENTS)}
                     >
-                      {label}
+                      All events
                     </button>
-                  );
+                  </div>
+                ) : null}
+                {renderEventSections({
+                  events: eventItems.filter((eventKey) => eventKey !== ALL_EVENTS),
+                  scopeKey,
+                  isActive: (eventKey) => eventValue === eventKey,
+                  onPick: onEventChange,
                 })}
               </div>
             )}
@@ -10188,127 +10513,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     statsContainerVars["--stats-overview-mini-bg"] = "transparent";
   }
 
-  return (
-    <div
-      className={`Page statsPageRoot ${statsTopBarFill ? "statsPageRoot--topBarFill" : ""} ${
-        settings?.statsHoverGrow === true ? "statsPageRoot--hoverGrow" : ""
-      }`}
-      style={{
-        "--stats-profile-accent": profileChartStyle?.primary || "#2EC4B6",
-        "--stats-profile-accent-soft": `${profileChartStyle?.primary || "#2EC4B6"}22`,
-        "--stats-profile-accent-strong": `${profileChartStyle?.primary || "#2EC4B6"}7a`,
-        ...statsContainerVars,
-      }}
-    >
-      {showStatsNavRow ? (
-        <div className="statsNavRow">
-          {statsNavChips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              className="statsNavChip"
-              onClick={chip.onClick}
-              title={chip.title}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div
-        className={`statsTopBar ${statsViewMode === "standard" ? "statsTopBar--standard" : ""} ${
-          canCompare && !compareEnabled ? "statsTopBar--addable" : ""
-        }`}
-      >
-        <div
-          className={`statsTopLeft ${statsViewMode === "standard" ? "statsTopLeft--standard" : "statsTopLeft--time"}`}
-        >
-          {renderLevelToggle({
-            view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
-            onViewChange: handlePrimaryLevelChange,
-            // All events steps back into a single session; a picked group stays a group.
-            sessionViewLabel:
-              statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
-            accentColor: primaryAccentColor,
-          })}
-          <div
-            className={`statsCompareShell ${
-              useSharedCompareRail ? "statsCompareShell--linked" : ""
-            } ${statsViewMode === "time" ? "statsCompareShell--time" : ""}`}
-          >
-            <div
-              className={`statsCompareControls ${
-                statsViewMode === "standard" ? "statsCompareControls--standard" : "statsCompareControls--time"
-              } ${compareEnabled ? "statsCompareControls--dual" : "statsCompareControls--single"} ${
-                canCompare && !compareEnabled ? "statsCompareControls--singleAddable" : ""
-              }`}
-              aria-label="Stats settings"
-            >
-              {renderScopeRow({
-                rowAccentColor: primaryAccentColor,
-                eventValue: statsEvent,
-                sessionValue: statsSession,
-                sessionDisplay: selectedSessionDisplay,
-                tagSelection: tagFilterSelection,
-                tagPills: selectedTagPills,
-                dateSummary: primaryDateSummary,
-                scopeModalKey: "primary",
-                scopeLabels: compareEnabled ? null : primaryScopeLabels,
-              })}
-
-              {compareEnabled &&
-                renderScopeRow({
-                  rowAccentColor: compareAccentColor,
-                  eventValue: compareEvent,
-                  sessionValue: compareSessionId,
-                  sessionDisplay: compareSessionDisplay,
-                  tagSelection: compareTagSelection,
-                  tagPills: compareSelectedTagPills,
-                  dateSummary: compareDateSummary,
-                  loading: compareLoading,
-                  scopeModalKey: "compare",
-                })}
-            </div>
-
-            {useSharedCompareRail ? (
-              <div className="statsCompareSharedRail" aria-label="Comparison controls">
-                <button
-                  type="button"
-                  className="statsMiniBtn statsCompareRemoveBtn statsCompareRemoveBtn--outside"
-                  onClick={() => handlePromoteCompareRow()}
-                  aria-label="Remove stat group A and promote stat group B"
-                  title="Remove stat group A and promote stat group B"
-                >
-                  x
-                </button>
-                <button
-                  type="button"
-                  className={`statsCompareLinkBtn ${linkStatsControls ? "is-active" : ""}`}
-                  onClick={() => setLinkStatsControls((prev) => !prev)}
-                  aria-pressed={linkStatsControls}
-                  title={linkStatsControls ? "Unlink stat row controls" : "Link stat row controls"}
-                >
-                  <img src={PtsLinkStatsIcon} alt="" className="statsCompareLinkIcon" />
-                </button>
-                <button
-                  type="button"
-                  className="statsMiniBtn statsCompareRemoveBtn statsCompareRemoveBtn--outside"
-                  onClick={handleRemoveCompareRow}
-                  aria-label="Remove stat group B"
-                  title="Remove stat group B"
-                >
-                  x
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        <div
-          className={`statsTopIdentity statsTopIdentity--header ${
-            showCompareOverviewMini ? "statsTopIdentity--dual" : ""
-          }`}
-        >
+  // Averages over every loaded solve, so held like the charts.
+  const statsOverview = statsBodyHeld && drawnPageRef.current ? drawnPageRef.current.overview : (
+        <>
           <StatsSummaryOverviewMini
             overallSolves={stableOverallSolves}
             overallStats={canonicalOverallStats}
@@ -10340,145 +10547,10 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               onClick={() => handleOpenOverviewFromCompare("compare")}
             />
           ) : null}
-        </div>
+        </>
+  );
 
-        {canCompare && !compareEnabled && (
-          <div className="statsAddCompareRow">
-            <button
-              type="button"
-              className="statsAddCompareBtn"
-              onClick={handleAddCompareRow}
-              aria-label="Add another stat group"
-              title="Add another stat group"
-            >
-              <span className="statsAddComparePlus" aria-hidden="true">+</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-            {renderTagScopeModal({
-        isOpen: scopeModalState === "primary",
-        title: compareEnabled ? "Scope A" : "Scope",
-        subtitle: compareEnabled
-          ? `${eventSelectLabel} · ${selectedSessionDisplay}`
-          : `${scopeEventsLabel} · ${scopeSessionsLabel}`,
-        scopeKey: "primary",
-        eventValue: statsEvent,
-        onEventChange: (next) =>
-          handleEventChange({
-            target: { value: next },
-          }),
-        eventItems: eventOptions,
-        sessionValue: statsSession,
-        sessionItems: sessionsForEvent,
-        onPickSession: handlePickSession,
-        tagSelection: tagFilterSelection,
-        onTagSelectionChange: (next) => {
-          void applyPrimaryTagSelection(next);
-        },
-        discoveredOptions: discoveredTagOptions,
-        paletteValue: primaryUsesTagColor
-          ? TAG_PALETTE
-          : compareSelection?.primaryPaletteKey ?? primaryPaletteKey,
-        paletteLabel: primaryPaletteLabel,
-        tagColor: primaryTagAccentColor,
-        onPaletteChange: showSolveCharts
-          ? (value) => {
-              if (value === TAG_PALETTE) {
-                setPrimaryPaletteOverridesTag(false);
-                return;
-              }
-              setPrimaryPaletteKey(value);
-              setPrimaryPaletteOverridesTag(true);
-              setCompareSelection((prev) =>
-                prev ? { ...prev, primaryPaletteKey: value } : prev
-              );
-            }
-          : null,
-        accentColor: primaryAccentColor,
-        dateLabel: formatShortDateRangeLabel(dateFilterStart, dateFilterEnd, dateFilterLabel),
-        dateStartDay: dateFilterStart,
-        dateEndDay: dateFilterEnd,
-        onDateApply: (nextStart, nextEnd) => {
-          void applyPrimaryDateRange(nextStart, nextEnd);
-        },
-        // Compare rows are single-event, so the primary row only goes multi when alone.
-        multiEvent: compareEnabled ? null : scopeMultiEvent,
-        multiSession: compareEnabled ? null : scopeMultiSession,
-        indexFrame: compareEnabled
-          ? null
-          : {
-              active: !hasActiveDateFilter,
-              n: statsViewMode === "time" ? multiIndexN : solvesPerPage,
-              label: primaryDateSummary?.primary || "",
-              isMulti: statsViewMode === "time",
-              split: multiIndexSplit,
-              onPick: handleSetIndexFrame,
-              onSplit: (split) => {
-                setMultiIndexSplit(split);
-                if (hasActiveDateFilter) void applyPrimaryDateRange("", "");
-              },
-            },
-        view: primaryScopeView,
-        onViewChange: handlePrimaryViewChange,
-        level: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
-        onLevelChange: handlePrimaryLevelChange,
-        levelSessionLabel: statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
-        isMultiScope: statsViewMode === "time",
-        rangeLabel: primaryDateSummary?.primary || "",
-      })}
-
-            {renderTagScopeModal({
-        isOpen: scopeModalState === "compare" && compareEnabled,
-        title: "Scope B",
-        subtitle: `${compareEventLabel} · ${compareSessionDisplay}`,
-        scopeKey: "compare",
-        eventValue: compareEvent,
-        onEventChange: (next) => {
-          updateCompareSelection({
-            event: next,
-            session: "main",
-            tags: makeEmptyTagSelection(),
-          });
-        },
-        eventItems: eventOptions.filter((item) => item !== ALL_EVENTS),
-        sessionValue: compareSessionId,
-        sessionItems: compareSessionsForEvent,
-        onPickSession: (sid) => updateCompareSelection({ session: sid }),
-        tagSelection: compareTagSelection,
-        onTagSelectionChange: (next) =>
-          updateCompareSelection({ tags: sanitizeTagSelection(next) }),
-        discoveredOptions: compareDiscoveredTagOptions,
-        paletteValue: compareUsesTagColor
-          ? TAG_PALETTE
-          : compareSelection?.paletteKey || DEFAULT_COMPARE_PALETTE,
-        paletteLabel: comparePaletteLabel,
-        tagColor: compareTagAccentColor,
-        onPaletteChange: showSolveCharts
-          ? (value) =>
-              value === TAG_PALETTE
-                ? updateCompareSelection({ paletteOverridesTag: false })
-                : updateCompareSelection({ paletteKey: value, paletteOverridesTag: true })
-          : null,
-        accentColor: compareAccentColor,
-        dateLabel: compareDateFilterLabel,
-        dateStartDay: effectiveCompareDateFilterStart,
-        dateEndDay: effectiveCompareDateFilterEnd,
-        onDateApply: (nextStart, nextEnd) => {
-          if (linkStatsControls) {
-            setDateFilterStart(nextStart);
-            setDateFilterEnd(nextEnd);
-            return;
-          }
-          setCompareDateFilterStart(nextStart);
-          setCompareDateFilterEnd(nextEnd);
-        },
-        view: compareScopeView,
-        onViewChange: handleCompareViewChange,
-        rangeLabel: compareDateSummary?.primary || "",
-      })}
-
+  const statsBody = statsBodyHeld && drawnPageRef.current ? drawnPageRef.current.body : (
       <div className="stats-page">
         {viewedDayCompetitions.map((comp) => {
           const compSolveCount = chartVisibleSolves.filter(
@@ -10536,7 +10608,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     solves={summaryCurrentSolves}
                     overallStats={renderedOverallStats}
                     bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-                    bucketItems={useBucketBackedRange ? activeBucketItems : []}
+                    bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                     allEventsBreakdown={null}
                     eventBreakdownData={timeViewEventBreakdownData}
                     mode={summaryMode}
@@ -10566,9 +10638,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     overallStats={canonicalOverallStats}
                     overviewOnly={isAllTimeBucketOverview}
                     bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-                    bucketItems={useBucketBackedRange ? activeBucketItems : []}
+                    bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                     allEventsBreakdown={layoutViewMode === "time" ? null : layoutAllEvents ? allEventsBreakdown : null}
-                    eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : []}
+                    eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
                     allowOverallDerived={allowOverallDerivedMetrics}
                     mode={summaryMode}
                     selectedEvent={eventSelectLabel}
@@ -10601,9 +10673,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                       overallStats={canonicalOverallStats}
                       overviewOnly={isAllTimeBucketOverview}
                       bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-                      bucketItems={useBucketBackedRange ? activeBucketItems : []}
+                      bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                       allEventsBreakdown={null}
-                      eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : []}
+                      eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
                       allowOverallDerived={allowOverallDerivedMetrics}
                       mode={summaryMode}
                       selectedEvent={eventSelectLabel}
@@ -10635,9 +10707,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             solves={summaryCurrentSolves}
             overallStats={renderedOverallStats}
             bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-            bucketItems={useBucketBackedRange ? activeBucketItems : []}
+            bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                       allEventsBreakdown={null}
-                      eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : []}
+                      eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
                       mode={summaryMode}
             loadedSolveCount={loadedSolveCountForSummary}
             solveIndexOffset={summarySolveIndexOffset}
@@ -10730,9 +10802,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                         overallStats={canonicalOverallStats}
                         overviewOnly={isAllTimeBucketOverview}
                         bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-                        bucketItems={useBucketBackedRange ? activeBucketItems : []}
+                        bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                         allEventsBreakdown={null}
-                        eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : []}
+                        eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
                         allowOverallDerived={allowOverallDerivedMetrics}
                         mode={summaryMode}
                         selectedEvent={eventSelectLabel}
@@ -10766,9 +10838,9 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                         solves={summaryCurrentSolves}
                         overallStats={renderedOverallStats}
                         bucketSummary={useBucketBackedRange ? activeBucketSummary : null}
-                        bucketItems={useBucketBackedRange ? activeBucketItems : []}
+                        bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
                         allEventsBreakdown={null}
-                        eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : []}
+                        eventBreakdownData={layoutViewMode === "time" ? timeViewEventBreakdownData : NO_ITEMS}
                         mode={summaryMode}
                       loadedSolveCount={loadedSolveCountForSummary}
                       solveIndexOffset={summarySolveIndexOffset}
@@ -10831,7 +10903,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                             solves={compareVisiblePageFilteredRawSolves}
                             overallStats={compareOverallStats}
                             bucketSummary={useCompareBucketBackedRange ? activeCompareBucketSummary : null}
-                            bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : []}
+                            bucketItems={useCompareBucketBackedRange ? activeCompareBucketItems : NO_ITEMS}
                             allEventsBreakdown={null}
                             mode="session"
                             loadedSolveCount={compareFilteredRawSolves.length}
@@ -10907,20 +10979,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 <LineChart
                   user={user}
                   solves={compareEnabled ? comparisonPrimarySolves : timeViewLineSolves}
-                  bucketItems={useBucketBackedRange ? activeBucketItems : []}
-                  comparisonSeries={
-                    compareEnabled
-                      ? [
-                          {
-                            id: "compare",
-                            label: compareLegendItems[1]?.label || "Compare",
-                            solves: useCompareBucketBackedRange ? [] : compareVisiblePageFilteredRawSolves,
-                            bucketItems: useCompareBucketBackedRange ? activeCompareBucketItems : [],
-                            style: compareStyle,
-                          },
-                        ]
-                      : []
-                  }
+                  bucketItems={useBucketBackedRange ? activeBucketItems : NO_ITEMS}
+                  comparisonSeries={lineComparisonSeries}
                   seriesStyle={primaryCompareStyle}
                   legendItems={compareLegendItems}
                   title={buildStatCardTitle(cardTitleEventLabel || eventSelectLabel, cardTitleSessionLabel || selectedSessionDisplay)}
@@ -10961,18 +11021,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     <PercentBar
                       solves={compareEnabled ? comparisonPrimarySolves : chartVisibleSolves}
                       seriesStyle={primaryCompareStyle}
-                      comparisonSeries={
-                        compareEnabled
-                          ? [
-                              {
-                                id: "compare",
-                                label: compareLegendItems[1]?.label || "Compare",
-                                solves: compareVisiblePageFilteredRawSolves,
-                                style: compareStyle,
-                              },
-                            ]
-                          : []
-                      }
+                      comparisonSeries={percentComparisonSeries}
                       legendItems={compareLegendItems}
                       title="Solves Distribution by Time"
                     />
@@ -10989,21 +11038,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   <BarChart
                     solves={compareEnabled ? comparisonPrimarySolves : barChartSolves}
                     histogramCounts={compareEnabled ? null : activeBucketSummary?.HistogramBySecond || null}
-                    comparisonSeries={
-                      compareEnabled
-                        ? [
-                            {
-                              id: "compare",
-                              label: compareLegendItems[1]?.label || "Compare",
-                              solves: useCompareBucketBackedRange ? [] : compareVisiblePageFilteredRawSolves,
-                              histogramCounts: useCompareBucketBackedRange
-                                ? activeCompareBucketSummary?.HistogramBySecond || null
-                                : null,
-                              style: compareStyle,
-                            },
-                          ]
-                        : []
-                    }
+                    comparisonSeries={barComparisonSeries}
                     seriesStyle={primaryCompareStyle}
                     legendItems={compareLegendItems}
                   />
@@ -11160,6 +11195,279 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           )}
         </div>
       </div>
+  );
+
+  useLayoutEffect(() => {
+    if (!statsBodyHeld) drawnPageRef.current = { overview: statsOverview, body: statsBody };
+  });
+
+  return (
+    <div
+      className={`Page statsPageRoot ${
+        statsBodyHeld && !scopeModalOpen ? "statsPageRoot--redrawing" : ""
+      } ${statsTopBarFill ? "statsPageRoot--topBarFill" : ""} ${
+        settings?.statsHoverGrow === true ? "statsPageRoot--hoverGrow" : ""
+      }`}
+      style={{
+        "--stats-profile-accent": profileChartStyle?.primary || "#2EC4B6",
+        "--stats-profile-accent-soft": `${profileChartStyle?.primary || "#2EC4B6"}22`,
+        "--stats-profile-accent-strong": `${profileChartStyle?.primary || "#2EC4B6"}7a`,
+        ...statsContainerVars,
+      }}
+    >
+      {showStatsNavRow ? (
+        <div className="statsNavRow">
+          {statsNavChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              className="statsNavChip"
+              onClick={chip.onClick}
+              title={chip.title}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div
+        className={`statsTopBar ${statsViewMode === "standard" ? "statsTopBar--standard" : ""} ${
+          canCompare && !compareEnabled ? "statsTopBar--addable" : ""
+        }`}
+      >
+        <div
+          className={`statsTopLeft ${statsViewMode === "standard" ? "statsTopLeft--standard" : "statsTopLeft--time"}`}
+        >
+          {renderLevelToggle({
+            view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
+            onViewChange: handlePrimaryLevelChange,
+            // All events steps back into a single session; a picked group stays a group.
+            sessionViewLabel:
+              statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
+            accentColor: primaryAccentColor,
+          })}
+          <div
+            className={`statsCompareShell ${
+              useSharedCompareRail ? "statsCompareShell--linked" : ""
+            } ${statsViewMode === "time" ? "statsCompareShell--time" : ""}`}
+          >
+            <div
+              className={`statsCompareControls ${
+                statsViewMode === "standard" ? "statsCompareControls--standard" : "statsCompareControls--time"
+              } ${compareEnabled ? "statsCompareControls--dual" : "statsCompareControls--single"} ${
+                canCompare && !compareEnabled ? "statsCompareControls--singleAddable" : ""
+              }`}
+              aria-label="Stats settings"
+            >
+              {renderScopeRow({
+                rowAccentColor: primaryAccentColor,
+                eventValue: statsEvent,
+                sessionValue: statsSession,
+                sessionDisplay: selectedSessionDisplay,
+                tagSelection: tagFilterSelection,
+                tagPills: selectedTagPills,
+                dateSummary: primaryDateSummary,
+                scopeModalKey: "primary",
+                scopeLabels: compareEnabled ? null : primaryScopeLabels,
+              })}
+
+              {compareEnabled &&
+                renderScopeRow({
+                  rowAccentColor: compareAccentColor,
+                  eventValue: compareEvent,
+                  sessionValue: compareSessionId,
+                  sessionDisplay: compareSessionDisplay,
+                  tagSelection: compareTagSelection,
+                  tagPills: compareSelectedTagPills,
+                  dateSummary: compareDateSummary,
+                  loading: compareLoading,
+                  scopeModalKey: "compare",
+                })}
+            </div>
+
+            {useSharedCompareRail ? (
+              <div className="statsCompareSharedRail" aria-label="Comparison controls">
+                <button
+                  type="button"
+                  className="statsMiniBtn statsCompareRemoveBtn statsCompareRemoveBtn--outside"
+                  onClick={() => handlePromoteCompareRow()}
+                  aria-label="Remove stat group A and promote stat group B"
+                  title="Remove stat group A and promote stat group B"
+                >
+                  x
+                </button>
+                <button
+                  type="button"
+                  className={`statsCompareLinkBtn ${linkStatsControls ? "is-active" : ""}`}
+                  onClick={() => setLinkStatsControls((prev) => !prev)}
+                  aria-pressed={linkStatsControls}
+                  title={linkStatsControls ? "Unlink stat row controls" : "Link stat row controls"}
+                >
+                  <img src={PtsLinkStatsIcon} alt="" className="statsCompareLinkIcon" />
+                </button>
+                <button
+                  type="button"
+                  className="statsMiniBtn statsCompareRemoveBtn statsCompareRemoveBtn--outside"
+                  onClick={handleRemoveCompareRow}
+                  aria-label="Remove stat group B"
+                  title="Remove stat group B"
+                >
+                  x
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div
+          className={`statsTopIdentity statsTopIdentity--header ${
+            showCompareOverviewMini ? "statsTopIdentity--dual" : ""
+          }`}
+        >
+          {statsOverview}
+        </div>
+
+        {canCompare && !compareEnabled && (
+          <div className="statsAddCompareRow">
+            <button
+              type="button"
+              className="statsAddCompareBtn"
+              onClick={handleAddCompareRow}
+              aria-label="Add another stat group"
+              title="Add another stat group"
+            >
+              <span className="statsAddComparePlus" aria-hidden="true">+</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+            {renderTagScopeModal({
+        isOpen: scopeModalState === "primary",
+        title: compareEnabled ? "Scope A" : "Scope",
+        subtitle: compareEnabled
+          ? `${eventSelectLabel} · ${selectedSessionDisplay}`
+          : `${scopeEventsLabel} · ${scopeSessionsLabel}`,
+        scopeKey: "primary",
+        eventValue: statsEvent,
+        onEventChange: (next) =>
+          handleEventChange({
+            target: { value: next },
+          }),
+        eventItems: eventOptions,
+        sessionValue: statsSession,
+        sessionItems: sessionsForEvent,
+        onPickSession: handlePickSession,
+        tagSelection: tagFilterSelection,
+        onTagSelectionChange: (next) => {
+          void applyPrimaryTagSelection(next);
+        },
+        discoveredOptions: discoveredTagOptions,
+        paletteValue: primaryUsesTagColor
+          ? TAG_PALETTE
+          : compareSelection?.primaryPaletteKey ?? primaryPaletteKey,
+        paletteLabel: primaryPaletteLabel,
+        tagColor: primaryTagAccentColor,
+        onPaletteChange: showSolveCharts
+          ? (value) => {
+              if (value === TAG_PALETTE) {
+                setPrimaryPaletteOverridesTag(false);
+                return;
+              }
+              setPrimaryPaletteKey(value);
+              setPrimaryPaletteOverridesTag(true);
+              setCompareSelection((prev) =>
+                prev ? { ...prev, primaryPaletteKey: value } : prev
+              );
+            }
+          : null,
+        accentColor: primaryAccentColor,
+        dateLabel: formatShortDateRangeLabel(dateFilterStart, dateFilterEnd, dateFilterLabel),
+        dateStartDay: dateFilterStart,
+        dateEndDay: dateFilterEnd,
+        onDateApply: (nextStart, nextEnd) => {
+          void applyPrimaryDateRange(nextStart, nextEnd);
+        },
+        // Compare rows are single-event, so the primary row only goes multi when alone.
+        multiEvent: compareEnabled ? null : scopeMultiEvent,
+        multiSession: compareEnabled ? null : scopeMultiSession,
+        indexFrame: compareEnabled
+          ? null
+          : {
+              active: !hasActiveDateFilter,
+              n: statsViewMode === "time" ? multiIndexN : solvesPerPage,
+              label: primaryDateSummary?.primary || "",
+              isMulti: statsViewMode === "time",
+              split: multiIndexSplit,
+              onPick: handleSetIndexFrame,
+              onPickAll: handleSetIndexFrameAll,
+              isCurrent: isCurrentIndexFrame,
+              onPickBuckets: canUseIndexFrameBuckets ? handleSetIndexFrameBuckets : null,
+              onSplit: (split) => {
+                setMultiIndexSplit(split);
+                if (hasActiveDateFilter) void applyPrimaryDateRange("", "");
+              },
+            },
+        view: primaryScopeView,
+        onViewChange: handlePrimaryViewChange,
+        level: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
+        onLevelChange: handlePrimaryLevelChange,
+        levelSessionLabel: statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
+        isMultiScope: statsViewMode === "time",
+        rangeLabel: primaryDateSummary?.primary || "",
+      })}
+
+            {renderTagScopeModal({
+        isOpen: scopeModalState === "compare" && compareEnabled,
+        title: "Scope B",
+        subtitle: `${compareEventLabel} · ${compareSessionDisplay}`,
+        scopeKey: "compare",
+        eventValue: compareEvent,
+        onEventChange: (next) => {
+          updateCompareSelection({
+            event: next,
+            session: "main",
+            tags: makeEmptyTagSelection(),
+          });
+        },
+        eventItems: eventOptions.filter((item) => item !== ALL_EVENTS),
+        sessionValue: compareSessionId,
+        sessionItems: compareSessionsForEvent,
+        onPickSession: (sid) => updateCompareSelection({ session: sid }),
+        tagSelection: compareTagSelection,
+        onTagSelectionChange: (next) =>
+          updateCompareSelection({ tags: sanitizeTagSelection(next) }),
+        discoveredOptions: compareDiscoveredTagOptions,
+        paletteValue: compareUsesTagColor
+          ? TAG_PALETTE
+          : compareSelection?.paletteKey || DEFAULT_COMPARE_PALETTE,
+        paletteLabel: comparePaletteLabel,
+        tagColor: compareTagAccentColor,
+        onPaletteChange: showSolveCharts
+          ? (value) =>
+              value === TAG_PALETTE
+                ? updateCompareSelection({ paletteOverridesTag: false })
+                : updateCompareSelection({ paletteKey: value, paletteOverridesTag: true })
+          : null,
+        accentColor: compareAccentColor,
+        dateLabel: compareDateFilterLabel,
+        dateStartDay: effectiveCompareDateFilterStart,
+        dateEndDay: effectiveCompareDateFilterEnd,
+        onDateApply: (nextStart, nextEnd) => {
+          if (linkStatsControls) {
+            setDateFilterStart(nextStart);
+            setDateFilterEnd(nextEnd);
+            return;
+          }
+          setCompareDateFilterStart(nextStart);
+          setCompareDateFilterEnd(nextEnd);
+        },
+        view: compareScopeView,
+        onViewChange: handleCompareViewChange,
+        rangeLabel: compareDateSummary?.primary || "",
+      })}
+
+      {statsBody}
 
       {selectedSolve && (
         <Detail
@@ -11248,6 +11556,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         subtitle={
           expensiveStatsPrompt?.subtitle || "This action can scan or recompute a large solve scope."
         }
+        overlayClassName="statFocusOverlay--warning"
         modalClassName="statsWarningModal"
         bodyClassName="statsWarningPromptBody"
         onClose={() => resolveExpensiveStatsPrompt(false)}

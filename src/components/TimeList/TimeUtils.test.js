@@ -1,5 +1,6 @@
 import {
   calculateAverage,
+  calculateRollingAverages,
   getTrimCountForWindow,
   getTrimmedSideByIndex,
 } from "./TimeUtils";
@@ -81,5 +82,34 @@ describe("getTrimmedSideByIndex", () => {
 
   it("marks nothing for an untrimmed mean", () => {
     expect(getTrimmedSideByIndex(calculateAverage([10000, 11000, 12000], false)).size).toBe(0);
+  });
+});
+
+describe("calculateRollingAverages", () => {
+  it("matches calculateAverage on every window", () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const dnfRate of [0, 0.05, 0.4, 1]) {
+      // Few distinct values, so windows hold plenty of ties.
+      const times = Array.from({ length: 400 }, () =>
+        random() < dnfRate ? "DNF" : 8000 + Math.floor(random() * 300) * 10
+      );
+      for (const size of [5, 12, 25, 50, 100, 400]) {
+        const expected = [];
+        for (let i = 0; i + size <= times.length; i += 1) {
+          expected.push(calculateAverage(times.slice(i, i + size), true).average);
+        }
+        expect(calculateRollingAverages(times, size)).toEqual(expected);
+      }
+    }
+  });
+
+  it("handles fractional times and too few solves", () => {
+    const times = [1000.5, 2000.25, 3000.125, 4000.5, 5000.75, 1500.1];
+    expect(calculateRollingAverages(times, 5)).toEqual([
+      calculateAverage(times.slice(0, 5), true).average,
+      calculateAverage(times.slice(1, 6), true).average,
+    ]);
+    expect(calculateRollingAverages(times, 12)).toEqual([]);
   });
 });

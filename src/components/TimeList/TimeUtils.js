@@ -313,3 +313,70 @@ export const calculateBestAverageOfTwelve = (times) => {
 
   return found ? bestAvg : "N/A";
 };
+
+const lowerBound = (sorted, value) => {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+// calculateAverage(window, true).average for every run of `size` times (ms, or
+// "DNF"), oldest first. Keeps one sorted window and slides it, instead of
+// sorting each window from scratch: an Ao1000 over 5,000 solves has 4,001.
+export const calculateRollingAverages = (times, size) => {
+  const input = Array.isArray(times) ? times : [];
+  if (!(size > 0) || input.length < size) return [];
+
+  // Whole milliseconds keep the running total exact; anything else takes the long way.
+  const slides =
+    size > 2 && input.every((time) => time === "DNF" || (Number.isInteger(time) && Math.abs(time) < 1e10));
+  if (!slides) {
+    return Array.from(
+      { length: input.length - size + 1 },
+      (_, i) => calculateAverage(input.slice(i, i + size), true).average
+    );
+  }
+
+  const trim = getTrimCountForWindow(size);
+  const kept = size - 2 * trim;
+  const sorted = [];
+  let total = 0;
+  let dnfCount = 0;
+  const out = [];
+
+  for (let i = 0; i < input.length; i += 1) {
+    if (i >= size) {
+      const leaving = input[i - size];
+      if (leaving === "DNF") dnfCount -= 1;
+      else {
+        sorted.splice(lowerBound(sorted, leaving), 1);
+        total -= leaving;
+      }
+    }
+
+    const entering = input[i];
+    if (entering === "DNF") dnfCount += 1;
+    else {
+      sorted.splice(lowerBound(sorted, entering), 0, entering);
+      total += entering;
+    }
+    if (i < size - 1) continue;
+
+    if (dnfCount > trim) {
+      out.push("DNF");
+      continue;
+    }
+    // DNFs take the slowest trim slots, as in calculateAverage.
+    let sum = total;
+    for (let k = 0; k < trim; k += 1) sum -= sorted[k];
+    for (let k = 1; k <= trim - dnfCount; k += 1) sum -= sorted[sorted.length - k];
+    out.push(kept > 0 ? sum / kept : "N/A");
+  }
+
+  return out;
+};

@@ -4046,6 +4046,11 @@ td:nth-child(13) {
   display: block;
 }
 
+/* Asked from inside the scope popup too, so it sits above it (.detailPopup is 4000). */
+.statFocusOverlay--warning {
+  z-index: 4100;
+}
+
 .statsWarningModal {
   width: min(680px, calc(100vw - 56px));
 }
@@ -5507,6 +5512,44 @@ input {
   pointer-events: auto;
 }
 
+/* Event cards (EventSelector.css) in the scope modal. */
+.statsScopeEventSection + .statsScopeEventSection {
+  margin-top: 6px;
+}
+
+.statsScopeEventCard {
+  min-width: 0;
+}
+
+.statsScopeEventCard .event-card {
+  height: auto;
+}
+
+/* Wider cards than the event selector's: room for the art, which draws past its box. */
+@media (min-width: 761px) {
+  .statsScopeEventCard .event-card {
+    gap: 18px;
+  }
+
+  .event-gallery--compact .statsScopeEventCard .event-card {
+    gap: 12px;
+  }
+}
+
+/* User-made events have no drawing. */
+.event-gallery--auto .statsScopeEventCard .event-chip-icon {
+  display: none;
+}
+
+.statsPageRoot .stats-page {
+  transition: opacity 0.15s ease;
+}
+
+/* A new scope is picked and its charts are still being drawn. */
+.statsPageRoot--redrawing .stats-page {
+  opacity: 0.45;
+}
+
 .statsCompareControls--dual .statsScopeRange {
   height: 32px;
 }
@@ -5725,6 +5768,71 @@ input {
 .statsScopeIndexDiscard:hover {
   opacity: 1;
   filter: brightness(1.15);
+}
+
+/* Over 1,000 solves: day buckets or every solve. */
+.statsScopeLoadChoice {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--scope-accent-mid, rgba(255, 255, 255, 0.24));
+  color: white;
+}
+
+.statsScopeLoadChoiceTitle {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.statsScopeLoadChoiceOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.statsScopeLoadChoiceOption {
+  appearance: none;
+  flex: 1 1 180px;
+  display: grid;
+  gap: 3px;
+  height: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: white;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  /* App.css dims every <button> to 50% */
+  opacity: 1;
+}
+
+.statsScopeLoadChoiceOption small {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.statsScopeLoadChoiceOption:hover:not(:disabled) {
+  filter: brightness(1.15);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.statsScopeLoadChoiceOption:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.statsScopeLoadChoiceNote {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
 }
 
 .statsScopeIndexInput {
@@ -5955,7 +6063,7 @@ input {
 
 /* ---- Scope modal: horizontal bar ----
    Mirrors the scope row on the page, left to right:
-   scope · Session|Everything · event · sessions · tags · range · color.
+   Session|Everything · event · sessions · tags · range · color.
    Each bar cell opens its panel underneath. */
 .statsScopeModal.statsScopeModal--bar {
   width: min(1120px, 94vw);
@@ -6069,14 +6177,10 @@ button.statsScopeBarCell:focus-visible {
   opacity: 0;
 }
 
-.statsScopeBarCell--scope,
 .statsScopeBarCell--level {
   flex: 0 0 auto;
 }
 
-.statsScopeBarCell--scope {
-  padding-right: 18px;
-}
 
 .statsScopeBarCell--event,
 .statsScopeBarCell--session,
@@ -6092,14 +6196,6 @@ button.statsScopeBarCell:focus-visible {
   flex: 0 1 auto;
 }
 
-.statsScopeBarDot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--scope-accent, #2EC4B6);
-  box-shadow: 0 0 0 4px var(--scope-accent-soft, rgba(46,196,182,0.14));
-  flex: 0 0 auto;
-}
 
 .statsScopeBarText {
   display: flex;
@@ -6325,9 +6421,6 @@ button.statsScopeBarCell:focus-visible {
     padding: 8px 12px;
   }
 
-  .statsScopeBarCell--scope .statsScopeBarText {
-    display: none;
-  }
 
   .statsScopePanel {
     padding: 14px;
@@ -6383,18 +6476,11 @@ button.statsScopeBarCell:focus-visible {
     display: none;
   }
 
-  .statsScopeBarCell--scope {
-    flex: 0 0 auto;
-    background: transparent;
-  }
 
-  .statsScopeBarCell--scope .statsScopeBarText {
-    display: flex;
-  }
 
   .statsScopeBarCell--level {
     flex: 1 1 auto;
-    justify-content: flex-end;
+    justify-content: flex-start;
     background: transparent;
   }
 
@@ -6405,15 +6491,11 @@ button.statsScopeBarCell:focus-visible {
 }
 
 @media (max-width: 760px) {
-  .statsScopeBarCell--scope,
   .statsScopeBarCell--level {
     min-height: 40px;
     padding: 4px 6px;
   }
 
-  .statsScopeBarCell--scope .statsScopeBarCaption {
-    display: none;
-  }
 
   .statsScopeBarLevelBtn {
     padding: 6px 9px;

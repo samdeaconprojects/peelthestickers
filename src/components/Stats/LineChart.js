@@ -333,25 +333,22 @@ function formatXAxisLabel(groupMode, timestamp, fallbackLabel) {
   return `${date.getFullYear()}`;
 }
 
+// Shared formatters: toLocaleString builds a new one on every call, once per point.
+const POINT_TIME_FORMAT = new Intl.DateTimeFormat([], {
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const POINT_DAY_FORMAT = new Intl.DateTimeFormat([], { year: "numeric", month: "numeric", day: "numeric" });
+
 function formatPointTime(baseTimeMs, solve, groupMode) {
   const timeText = formatTime(baseTimeMs);
   const timestamp = getSolveTimestamp(solve);
   if (typeof timestamp !== "number" || !isFinite(timestamp)) return timeText;
 
   const date = new Date(timestamp);
-  const dateText =
-    groupMode === "solve"
-      ? date.toLocaleString([], {
-          month: "numeric",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : date.toLocaleDateString([], {
-          year: "numeric",
-          month: "numeric",
-          day: "numeric",
-        });
+  const dateText = (groupMode === "solve" ? POINT_TIME_FORMAT : POINT_DAY_FORMAT).format(date);
 
   return `${timeText} • ${dateText}`;
 }

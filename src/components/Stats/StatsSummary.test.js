@@ -19,7 +19,7 @@ test("the solve range counts from the index offset", () => {
     render(<StatsSummary hideOverall summaryLayout="row" mode="session" viewMode="standard" {...props} />)
       .container;
   const el = row({ solves: makeSolves(100, 8000), solveIndexOffset: 400 });
-  expect(el.querySelector(".ssViewMeta--range").textContent).toBe("401-500");
+  expect(el.querySelector(".ssViewMeta--range").textContent).toBe("401–500");
 
   const hidden = row({ solves: makeSolves(100, 8000), solveIndexOffset: null });
   expect(hidden.querySelector(".ssViewMeta--range")).toBeNull();
@@ -74,4 +74,22 @@ test("A and B share one summary row: A on top, B below, each in its color", () =
   );
   fireEvent.click(leads[1]);
   expect(onSideOpen).toHaveBeenCalledWith("compare");
+});
+
+test("the solves label names the scope's whole count, only when the window is part of it", () => {
+  const row = (total) =>
+    render(
+      <StatsSummary
+        hideOverall
+        summaryLayout="row"
+        mode="session"
+        viewMode="standard"
+        solves={makeSolves(100, 8000)}
+        scopeSolveTotal={total}
+      />
+    ).container;
+  const part = row(58880);
+  expect(part.querySelector(".ssViewCountValue").textContent).toBe("100");
+  expect(part.querySelector(".ssViewCountLabel").textContent).toBe("of 58,880 solves");
+  expect(row(100).querySelector(".ssViewCountLabel").textContent).toBe("solves");
 });

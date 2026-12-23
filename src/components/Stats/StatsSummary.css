@@ -133,11 +133,14 @@
 }
 
 .ssViewCountTotal {
-  font-size: 0.36em;
   font-weight: 700;
   letter-spacing: 0;
   white-space: nowrap;
-  opacity: 0.45;
+}
+
+.ssViewCountLabel .ssViewCountTotal {
+  color: #fff;
+  font-weight: 800;
 }
 
 .ssViewCountLabel {
@@ -161,6 +164,32 @@
 .ssViewMeta--range {
   margin-top: 2px;
   color: rgba(243, 244, 246, 0.66);
+}
+
+/* Dates over solve numbers: starts share one column, ends the other. */
+.ssViewRanges {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: start;
+  justify-items: start;
+  gap: 3px 5px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(243, 244, 246, 0.16);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssViewRanges .ssViewMeta {
+  display: contents;
+}
+
+.ssViewRangeDash {
+  opacity: 0.5;
+}
+
+.ssViewRangeWhole {
+  grid-column: 1 / -1;
 }
 
 .ssViewTagList {
@@ -418,7 +447,10 @@
 }
 
 .ssCard--viewRow .ssViewCountLabel {
-  font-size: 1.04rem;
+  margin-top: 5px;
+  font-size: 0.9rem;
+  color: rgba(243, 244, 246, 0.62);
+  white-space: nowrap;
 }
 
 .ssCard--viewRow .ssViewMeta {
@@ -2027,6 +2059,7 @@ button.ssCompareLeadSide:focus-visible {
 
 .ssCompareLeadCount .ssViewCountTotal {
   font-size: 0.5em;
+  opacity: 0.55;
   color: var(--ss-text);
 }
 
@@ -2170,17 +2203,13 @@ button.ssCompareLeadSide:focus-visible {
     gap: 2px 12px;
   }
 
-  .ssSharedSummaryLead:has(> .ssViewCountValue) > .ssViewMeta {
+  .ssSharedSummaryLead > .ssViewRanges {
     grid-column: 2;
-    justify-self: end;
-  }
-
-  .ssSharedSummaryLead:has(> .ssViewCountValue) > .ssViewMeta--date {
-    grid-row: 1;
-  }
-
-  .ssSharedSummaryLead:has(> .ssViewCountValue) > .ssViewMeta--range {
-    grid-row: 2;
+    grid-row: 1 / span 2;
+    align-self: end;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
   }
 
   .ssCard--viewRow .ssViewCountValue {

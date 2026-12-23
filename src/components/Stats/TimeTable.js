@@ -1207,4 +1207,4 @@ TimeTable.propTypes = {
   solveIndexOffset: PropTypes.number,
 };
 
-export default TimeTable;
+export default React.memo(TimeTable);

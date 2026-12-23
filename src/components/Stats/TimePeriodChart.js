@@ -72,13 +72,13 @@ function getSolveTagValue(solve, key) {
   return "";
 }
 
+// One shared formatter: toLocaleTimeString builds a new one on every call.
+const CLOCK_TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
 function formatClockTime(solve) {
   const date = parseSolveDate(solve);
   if (!date) return "—";
-  return date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return CLOCK_TIME_FORMAT.format(date);
 }
 
 function sortDaySolves(solves, mode) {

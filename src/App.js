@@ -8966,6 +8966,7 @@ function App() {
                     settings={settings}
                     sessionStats={statsRouteSessionStats}
                     sessionsList={statsRouteSessionsList}
+                    customEvents={isViewingSharedStats ? undefined : customEvents}
                     tagConfig={tagConfig}
                     tagCatalog={tagCatalog}
                     tagColorCatalog={tagColorCatalog}

@@ -66,18 +66,18 @@ const getSessionLastUsedTs = (raw) => {
 const getPuzzleIconEvent = (eventId) => {
   const ev = normalizeEventId(eventId);
   if (isRelayEventId(ev)) return "RELAY";
-  if (["333OH", "333BLD", "333MULTIBLD", "333FEW"].includes(ev)) return "333";
+  if (["333OH", "333BLD", "333MULTIBLD", "333FEW", "MBLD", "FMC"].includes(ev)) return "333";
   if (ev === "444BLD") return "444";
   if (ev === "555BLD") return "555";
   return ev;
 };
 
-const getEventAccent = (eventId) => {
+export const getEventAccent = (eventId) => {
   const ev = normalizeEventId(eventId);
 
   if (isRelayEventId(ev)) return "var(--es-accent, #9be15d)";
 
-  if (["222", "333", "444", "555", "666", "777", "333OH", "333BLD", "444BLD", "555BLD", "333MULTIBLD", "333FEW"].includes(ev)) {
+  if (["222", "333", "444", "555", "666", "777", "333OH", "333BLD", "444BLD", "555BLD", "333MULTIBLD", "333FEW", "MBLD", "FMC"].includes(ev)) {
     return "var(--es-accent, #6ee7d8)";
   }
   if (ev === "PYRAMINX") return "#f6c453";
@@ -116,7 +116,8 @@ const getEventIconClassKey = (eventId) => {
     .replace(/[^a-z0-9]+/g, "-");
 };
 
-function EventOptionVisual({ eventId, eventName }) {
+// Memoized: some puzzle drawings are slow to rebuild.
+export const EventOptionVisual = React.memo(function EventOptionVisual({ eventId, eventName }) {
   const iconEvent = getPuzzleIconEvent(eventId);
   const visualEvent = normalizeEventId(eventId) === "333OH" ? "333OH" : iconEvent;
   const isRelay = isRelayEventId(eventId);
@@ -147,7 +148,7 @@ function EventOptionVisual({ eventId, eventName }) {
       </div>
     </>
   );
-}
+});
 
 const EventSelector = forwardRef(function EventSelector(
   {

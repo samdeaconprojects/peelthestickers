@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { calculateAverage, formatTime } from "../TimeList/TimeUtils";
+import { calculateRollingAverages, formatTime } from "../TimeList/TimeUtils";
 import { findBestStrictWindow } from "../../utils/strictAverageUtils";
 import PieChartBuilder, { getPieSliceStrokeWidth } from "./PieChartBuilder";
 import { formatEventLabel } from "./AllEventsTimeMatrix";
@@ -310,11 +310,6 @@ function computeMo3Value(times) {
   return meanMs(nums);
 }
 
-function computeAoValue(times) {
-  const out = calculateAverage(times, true)?.average;
-  return out ?? null;
-}
-
 function computeMeanWindow(nums) {
   if (!nums.every((n) => typeof n === "number" && isFinite(n))) return null;
   return meanMs(nums);
@@ -324,17 +319,15 @@ function computeWindowStat(solves, spec) {
   const input = Array.isArray(solves) ? solves : [];
   if (input.length < spec.size) return { current: null, best: null, worst: null };
 
-  const windows = [];
   const timesForWCA = toTimesForWCA(input);
+  const windows = spec.kind === "ao" ? calculateRollingAverages(timesForWCA, spec.size) : [];
   const numeric = input.map(solveMsAdjusted);
 
-  for (let i = 0; i <= input.length - spec.size; i += 1) {
+  for (let i = 0; spec.kind !== "ao" && i <= input.length - spec.size; i += 1) {
     let value = null;
 
     if (spec.kind === "mo3") {
       value = computeMo3Value(timesForWCA.slice(i, i + spec.size));
-    } else if (spec.kind === "ao") {
-      value = computeAoValue(timesForWCA.slice(i, i + spec.size));
     } else {
       value = computeMeanWindow(numeric.slice(i, i + spec.size));
     }
@@ -431,7 +424,9 @@ function buildBucketViewSummary(
   const startDay = sortedDays[0] || "";
   const endDay = sortedDays[sortedDays.length - 1] || "";
   const dateRange =
-    startDay && endDay ? `${formatDayLabel(startDay)} - ${formatDayLabel(endDay)}` : "—";
+    startDay && endDay
+      ? formatDateRange([{ datetime: `${startDay}T12:00:00` }, { datetime: `${endDay}T12:00:00` }])
+      : "—";
 
   return {
     solveCount: Number(bucketSummary?.SolveCountTotal || 0),
@@ -1063,7 +1058,7 @@ function buildPlus2Row(count, best, { scope, summarySource = "primary", onStatSe
   if (!(Number(count) > 0)) return { label: "+2 Count", ...countPart };
   const canSelectBest = typeof onStatSelect === "function" && Number.isFinite(Number(best));
   return {
-    label: "+2 Count | Best",
+    label: "+2 | Best",
     parts: [
       countPart,
       {
@@ -1301,15 +1296,50 @@ function SummaryMetricTile({
   );
 }
 
-// The window's solve count, with the scope's whole count trailing it faintly
-// ("100 / 4,312") when the window is only part of it.
-function ViewCountValue({ count, total }) {
+// The window's solve count, big, over its label. When the window is only part
+// of the scope the label says so: "100" over "of 55,121 solves".
+function ViewCount({ count, total }) {
   const totalCount = Number(total);
   const showTotal = Number.isFinite(totalCount) && totalCount > Number(count || 0);
   return (
-    <div className="ssViewCountValue">
-      {formatCount(count)}
-      {showTotal ? <span className="ssViewCountTotal"> / {formatCount(totalCount)}</span> : null}
+    <>
+      <div className="ssViewCountValue">{formatCount(count)}</div>
+      <div className="ssViewCountLabel">
+        {showTotal ? (
+          <>
+            of <span className="ssViewCountTotal">{formatCount(totalCount)}</span> solves
+          </>
+        ) : (
+          "solves"
+        )}
+      </div>
+    </>
+  );
+}
+
+// The window's dates and solve numbers as their own block: starts in one
+// column, ends in another. A value that isn't a range spans the block.
+function ViewRanges({ dateRange, indexRange }) {
+  const renderRow = (text, separator, className) => {
+    const parts = String(text || "—").split(separator);
+    return (
+      <div className={`ssViewMeta ${className}`}>
+        {parts.length === 2 ? (
+          <>
+            <span>{parts[0]}</span>
+            <span className="ssViewRangeDash">–</span>
+            <span>{parts[1]}</span>
+          </>
+        ) : (
+          <span className="ssViewRangeWhole">{text || "—"}</span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="ssViewRanges">
+      {renderRow(dateRange, " - ", "ssViewMeta--date")}
+      {indexRange !== "" && renderRow(indexRange, "-", "ssViewMeta--range")}
     </div>
   );
 }
@@ -2002,10 +2032,8 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
 
           {isTileLayout ? (
             <div className="ssViewCount">
-              <ViewCountValue count={view?.solveCount} total={scopeSolveTotal} />
-              <div className="ssViewCountLabel">solves</div>
-              <div className="ssViewMeta ssViewMeta--date">{view?.dateRange || "—"}</div>
-              {view?.indexRange !== "" && <div className="ssViewMeta ssViewMeta--range">{view?.indexRange || "—"}</div>}
+              <ViewCount count={view?.solveCount} total={scopeSolveTotal} />
+              <ViewRanges dateRange={view?.dateRange} indexRange={view?.indexRange} />
               {Array.isArray(selectedTagPills) && selectedTagPills.length ? (
                 <div className="ssViewTagList">
                   {selectedTagPills.map((tag) => (
@@ -2140,10 +2168,8 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
                 metricTones={summaryTones?.metrics || null}
                 left={
                   <>
-                    <ViewCountValue count={view?.solveCount} total={scopeSolveTotal} />
-                    <div className="ssViewCountLabel">solves</div>
-                    <div className="ssViewMeta ssViewMeta--date">{view?.dateRange || "—"}</div>
-                    {view?.indexRange !== "" && <div className="ssViewMeta ssViewMeta--range">{view?.indexRange || "—"}</div>}
+                    <ViewCount count={view?.solveCount} total={scopeSolveTotal} />
+                    <ViewRanges dateRange={view?.dateRange} indexRange={view?.indexRange} />
                   </>
                 }
                 metricValues={{
