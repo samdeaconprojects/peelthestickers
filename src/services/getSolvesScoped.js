@@ -72,7 +72,7 @@ export const getSolvesScopedPage = async (userID, opts = {}) => {
 // short of n on sparse filters, so keep paging until n or the end. A sparse filter
 // can scan the whole history, so pass isCancelled to stop once nobody is waiting.
 export const getLastNSolvesScoped = async (userID, opts = {}) => {
-  const n = Math.max(1, Math.min(5000, Number(opts?.n ?? opts?.limit) || 100));
+  const n = Math.max(1, Number(opts?.n ?? opts?.limit) || 100);
   const all = [];
   const seenCursors = new Set();
   let cursor = null;

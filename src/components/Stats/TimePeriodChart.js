@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import Detail from "../Detail/Detail";
 import { formatTime } from "../TimeList/TimeUtils";
 import "./Stats.css";
@@ -111,8 +112,8 @@ function buildSpeedColorResolver(daySolves) {
     .map((solve) => getSolveBaseMs(solve))
     .filter((value) => Number.isFinite(value));
 
-  const minTime = numericTimes.length ? Math.min(...numericTimes) : 0;
-  const maxTime = numericTimes.length ? Math.max(...numericTimes) : 1;
+  const minTime = numericTimes.length ? minOf(numericTimes) : 0;
+  const maxTime = numericTimes.length ? maxOf(numericTimes) : 1;
   const denom = maxTime - minTime || 1;
 
   return (solve) => {
@@ -402,8 +403,8 @@ function buildHourDomain(daySolves, scaleToActiveHours) {
     };
   }
 
-  const minHour = Math.min(...hourValues);
-  const maxHour = Math.max(...hourValues);
+  const minHour = minOf(hourValues);
+  const maxHour = maxOf(hourValues);
   const startHour = Math.max(0, Math.floor(minHour));
   const endHour = Math.min(24, Math.max(startHour + 1, Math.floor(maxHour) + 1));
 

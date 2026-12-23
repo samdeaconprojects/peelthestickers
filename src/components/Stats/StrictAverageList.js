@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { minOf } from "../../utils/arrayExtremes";
 import PropTypes from "prop-types";
 import { formatTime } from "../TimeList/TimeUtils";
 import {
@@ -125,7 +126,7 @@ function StrictAverageList({
   const ladderCounts = useMemo(() => countStrictWindowsUnder(windows, ladderMarks), [windows, ladderMarks]);
 
   const finiteValues = windows.map((w) => w.value).filter(Number.isFinite);
-  const best = finiteValues.length ? Math.min(...finiteValues) : null;
+  const best = finiteValues.length ? minOf(finiteValues) : null;
   const mean = finiteValues.length
     ? finiteValues.reduce((sum, v) => sum + v, 0) / finiteValues.length
     : null;

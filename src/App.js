@@ -147,7 +147,6 @@ import {
   SHARED_TAG_FIELDS,
 } from "./components/TagBar/tagUtils";
 import {
-  calculateBestAverageOfFive,
   calculateAverage,
   formatTime,
 } from "./components/TimeList/TimeUtils";
@@ -8078,31 +8077,6 @@ function App() {
     [baseHomeTagOptions, catalogHomeTagOptions, homeDiscoveredTagOptions]
   );
 
-  const avgOfFive = calculateAverage(
-    currentSolves.slice(-5).map((s) => s.time),
-    true
-  ).average;
-  const avgOfTwelve =
-    calculateAverage(
-      currentSolves.slice(-12).map((s) => s.time),
-      true
-    ).average || "N/A";
-  const bestAvgOfFive = calculateBestAverageOfFive(
-    currentSolves.map((s) => s.time)
-  );
-  const bestAvgOfTwelve =
-    currentSolves.length >= 12
-      ? Math.min(
-          ...currentSolves.map((_, i) =>
-            i + 12 <= currentSolves.length
-              ? calculateAverage(
-                  currentSolves.slice(i, i + 12).map((s) => s.time),
-                  true
-                ).average
-              : Infinity
-          )
-        )
-      : "N/A";
   const isHostedRoomActive = !!(sharedSession && isHostedSharedSession(sharedSession));
   const hostedRoomMeta = useMemo(() => {
     if (!isHostedRoomActive || !sharedSession) return null;

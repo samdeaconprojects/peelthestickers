@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import PropTypes from "prop-types";
 import LineChartBuilder from "../Stats/LineChartBuilder";
 import BarChart from "../Stats/BarChart";
@@ -114,7 +115,7 @@ function computeWindowExtremeValue(solves, spec, mode = "best") {
     const numeric = source
       .map(getAdjustedSolveTimeMs)
       .filter((value) => Number.isFinite(value));
-    return numeric.length ? (isWorst ? Math.max(...numeric) : Math.min(...numeric)) : null;
+    return numeric.length ? (isWorst ? maxOf(numeric) : minOf(numeric)) : null;
   }
 
   if (source.length < spec.size) return null;
@@ -301,7 +302,7 @@ function buildSummaryMeta(solves, overallStats) {
         Number.isFinite(cachedPlus2Best)
           ? cachedPlus2Best
           : plus2Values.length
-            ? Math.min(...plus2Values)
+            ? minOf(plus2Values)
             : null,
       average: false,
     },
@@ -427,8 +428,8 @@ function buildLineSeries(solves, metric, groupBy, seriesStyle) {
   const pointMsValues = points
     .map((point) => point.ms)
     .filter((value) => Number.isFinite(value));
-  const minPointMs = pointMsValues.length ? Math.min(...pointMsValues) : 0;
-  const maxPointMs = pointMsValues.length ? Math.max(...pointMsValues) : minPointMs;
+  const minPointMs = pointMsValues.length ? minOf(pointMsValues) : 0;
+  const maxPointMs = pointMsValues.length ? maxOf(pointMsValues) : minPointMs;
   const pointMsDenom = maxPointMs - minPointMs || 1;
   const getPointColor = (ms) => {
     const ratio = pointMsDenom === 0 ? 0.5 : (ms - minPointMs) / pointMsDenom;

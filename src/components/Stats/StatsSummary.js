@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import { calculateRollingAverages, formatTime } from "../TimeList/TimeUtils";
 import { findBestStrictWindow } from "../../utils/strictAverageUtils";
 import PieChartBuilder, { getPieSliceStrokeWidth } from "./PieChartBuilder";
@@ -341,8 +342,8 @@ function computeWindowStat(solves, spec) {
 
   return {
     current,
-    best: numericValues.length ? Math.min(...numericValues) : hasOnlyDnfWindows ? "DNF" : null,
-    worst: numericValues.length ? Math.max(...numericValues) : hasOnlyDnfWindows ? "DNF" : null,
+    best: numericValues.length ? minOf(numericValues) : hasOnlyDnfWindows ? "DNF" : null,
+    worst: numericValues.length ? maxOf(numericValues) : hasOnlyDnfWindows ? "DNF" : null,
   };
 }
 
@@ -373,15 +374,15 @@ function buildViewSummary(solves, indexOffset = 0) {
     indexRange: formatIndexRange(input, indexOffset),
     single: {
       current: getLastSolveDisplay(input),
-      best: numeric.length ? Math.min(...numeric) : null,
-      worst: numeric.length ? Math.max(...numeric) : null,
+      best: numeric.length ? minOf(numeric) : null,
+      worst: numeric.length ? maxOf(numeric) : null,
     },
     metrics,
     mean: meanMs(numeric),
     median: medianMs(numeric),
     stdDev: stdDevMs(numeric),
     plus2Count: plus2Values.length,
-    plus2Best: plus2Values.length ? Math.min(...plus2Values) : null,
+    plus2Best: plus2Values.length ? minOf(plus2Values) : null,
     sum: numeric.reduce((sum, value) => sum + value, 0),
     dnfCount: input.filter((s) => String(s.penalty ?? s.Penalty ?? "").toUpperCase() === "DNF").length,
   };
@@ -630,8 +631,8 @@ function MiniTrendChart({ items = [], mode = "average" }) {
     if (!normalized.length) return null;
 
     const values = normalized.map((item) => item.value);
-    const minValue = Math.min(...values);
-    const maxValue = Math.max(...values);
+    const minValue = minOf(values);
+    const maxValue = maxOf(values);
     const path = buildTrendPath(normalized, 100, 44, minValue, maxValue);
     const first = normalized[0] || null;
     const last = normalized[normalized.length - 1] || null;
@@ -761,7 +762,7 @@ function buildOverallDerived(solves) {
     .filter((x) => typeof x === "number" && isFinite(x));
 
   return {
-    singleWorst: numeric.length ? Math.max(...numeric) : null,
+    singleWorst: numeric.length ? maxOf(numeric) : null,
     mo3Strict: findBestStrictWindow(input, 3, "mo3")?.value ?? null,
     ao5Strict: findBestStrictWindow(input, 5, "ao")?.value ?? null,
     ao12Strict: findBestStrictWindow(input, 12, "ao")?.value ?? null,
@@ -771,7 +772,7 @@ function buildOverallDerived(solves) {
     mean: meanMs(numeric),
     stdDev: stdDevMs(numeric),
     sum: numeric.reduce((sum, value) => sum + value, 0),
-    plus2Best: plus2Values.length ? Math.min(...plus2Values) : null,
+    plus2Best: plus2Values.length ? minOf(plus2Values) : null,
   };
 }
 
@@ -906,8 +907,8 @@ function buildTimeViewSummary(solves) {
     fastestHour: fastestHour
       ? `${formatClockTime(new Date(2000, 0, 1, fastestHour.hour, 0))} (${formatStatTime(meanMs(fastestHour.numeric))})`
       : "—",
-    bestSingle: numeric.length ? Math.min(...numeric) : null,
-    worstSingle: numeric.length ? Math.max(...numeric) : null,
+    bestSingle: numeric.length ? minOf(numeric) : null,
+    worstSingle: numeric.length ? maxOf(numeric) : null,
     mean: meanMs(numeric),
     median: medianMs(numeric),
     stdDev: stdDevMs(numeric),

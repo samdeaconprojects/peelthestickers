@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import PropTypes from "prop-types";
 import { formatTime } from "../TimeList/TimeUtils";
 
@@ -102,6 +103,9 @@ function getXTickEntries(data) {
     .filter(({ index }) => labelIndices.has(index));
 }
 
+// Past this many solves, dots hidden under others are not drawn.
+const MANY_DOTS = 5000;
+
 const LineChartBuilder = ({
   data,
   extraSeries,
@@ -192,11 +196,11 @@ const LineChartBuilder = ({
       ...safeComparisonSeries.flatMap((series) => (series.points || []).map((point) => point?.y)),
     ].filter((v) => typeof v === "number" && isFinite(v));
 
-    const _maxX = xs.length ? Math.max(...xs) : 1;
-    const _minX = xs.length ? Math.min(...xs) : 0;
+    const _maxX = xs.length ? maxOf(xs) : 1;
+    const _minX = xs.length ? minOf(xs) : 0;
 
-    const dataMinY = ys.length ? Math.min(...ys) : 0;
-    const dataMaxY = ys.length ? Math.max(...ys) : 1;
+    const dataMinY = ys.length ? minOf(ys) : 0;
+    const dataMaxY = ys.length ? maxOf(ys) : 1;
     const parsedYMin = Number(yMin);
     const parsedYMax = Number(yMax);
     const hasCustomRange =
@@ -397,6 +401,24 @@ const LineChartBuilder = ({
     setHoveredDot(null);
   };
 
+  // With many thousands of solves most dots sit under a later one. Leave those
+  // out (never a DNF or a selected dot): same picture, far fewer elements.
+  const coveredDots = useMemo(() => {
+    const covered = new Set();
+    if (safeData.length <= MANY_DOTS) return covered;
+    const taken = new Set();
+    for (let index = safeData.length - 1; index >= 0; index -= 1) {
+      const element = safeData[index];
+      if (element.isDNF) continue;
+      const cellX = Math.round((((element.x - minX) / xDenom) * chartWidth) / 2);
+      const cellY = Math.round((((element.y - minimumYFromData) / yDenom) * chartHeight) / 2);
+      const cell = `${cellX},${cellY}`;
+      if (taken.has(cell)) covered.add(index);
+      else taken.add(cell);
+    }
+    return covered;
+  }, [chartHeight, chartWidth, minX, minimumYFromData, safeData, xDenom, yDenom]);
+
   const extraPolylines = (Array.isArray(extraSeries) ? extraSeries : []).map((s) => {
     const pts = (s.points || [])
       .filter((p) => p && typeof p.y === "number" && isFinite(p.y))
@@ -510,6 +532,7 @@ const LineChartBuilder = ({
 
           const isSelected =
             element.selectionIndex != null && selectedIndices?.has?.(element.selectionIndex);
+          if (!isSelected && coveredDots.has(index)) return null;
           const isHovered = hoveredDotId === dotId;
           const baseRadius = isSelected ? selectedDotRadius : Math.max(2, dotRadius);
           const baseOpacity = multiSeriesOpacity;

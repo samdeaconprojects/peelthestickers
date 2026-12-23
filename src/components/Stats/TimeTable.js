@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import PropTypes from "prop-types";
 import "./TimeTable.css";
 import { formatTime, calculateAverage, getExtremeIndexes } from "../TimeList/TimeUtils";
@@ -117,6 +118,10 @@ function buildRank01Map(items) {
     return out;
   }
 
+  // Keys added in order first: adding them in rank order is far slower on long lists.
+  valid.forEach((v) => {
+    out[v.key] = 0;
+  });
   valid.sort((a, b) => a.time - b.time);
 
   let i = 0;
@@ -158,18 +163,24 @@ function getComparableSolveDate(solve) {
   return ts;
 }
 
+// One shared formatter: toLocaleString builds a new one on every call.
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+// Solves put on the page at a time; "Show more" adds this many again.
+const SHOWN_SOLVES_STEP = 5000;
+
 function formatDateTime(datetime) {
   if (!datetime) return "—";
   const d = new Date(datetime);
   if (!Number.isFinite(d.getTime())) return "—";
 
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return DATE_TIME_FORMAT.format(d);
 }
 
 function chunkArray(arr, size) {
@@ -285,6 +296,7 @@ const TimeTable = ({
   );
   const [itemRowSize, setItemRowSize] = useState(initialItemRowSize);
   const [tableLimit, setTableLimit] = useState(initialTableLimit);
+  const [shownSolves, setShownSolves] = useState(SHOWN_SOLVES_STEP);
 
   // Each sort button remembers its own direction: clicking the inactive one
   // switches to it as it was left, clicking the active one flips it.
@@ -346,8 +358,8 @@ const TimeTable = ({
     if (numeric.length === 0) return { min: null, max: null };
 
     return {
-      min: Math.min(...numeric),
-      max: Math.max(...numeric),
+      min: minOf(numeric),
+      max: maxOf(numeric),
     };
   }, [limitedSolves]);
 
@@ -578,6 +590,26 @@ const TimeTable = ({
   ]);
 
   const hasMultipleItemRows = itemRows.length > 1;
+
+  // Only the rows drawn are limited; ranks and averages cover every solve.
+  const shownItemRows =
+    sortedSolves.length > shownSolves ? itemRows.slice(0, Math.ceil(shownSolves / itemRowSize)) : itemRows;
+  const shownTableRows = tableRows.length > shownSolves ? tableRows.slice(0, shownSolves) : tableRows;
+  const unshownCount = strictView ? 0 : Math.max(0, sortedSolves.length - shownSolves);
+  const showMoreSolves = unshownCount ? (
+    <div className="time-table-show-more">
+      <button
+        type="button"
+        className="time-table-toggle"
+        onClick={() => setShownSolves((count) => count + SHOWN_SOLVES_STEP)}
+      >
+        Show {Math.min(SHOWN_SOLVES_STEP, unshownCount).toLocaleString()} more
+      </button>
+      <span>
+        {shownSolves.toLocaleString()} of {sortedSolves.length.toLocaleString()} listed
+      </span>
+    </div>
+  ) : null;
 
   // Mean of the per-row averages. Partial rows and DNF averages don't count,
   // so the figure is always a mean of like-sized averages.
@@ -853,7 +885,7 @@ const TimeTable = ({
         />
       ) : displayMode === "table" ? (
         <div className="time-items-view">
-          {tableRows.map((solve, index) => {
+          {shownTableRows.map((solve, index) => {
             const ms = getSolveMs(solve);
             const tablePerfClass = getPerfClassByRank01(overallVisibleRankMap[index]);
             // In average-detail mode the dashed borders mark what the average threw
@@ -1001,7 +1033,7 @@ const TimeTable = ({
         </div>
       ) : (
         <div className={`timelist-rows-view timelist-rows-view--${itemRowSize}`}>
-          {itemRows.map((row) => (
+          {shownItemRows.map((row) => (
             <div className="timelist-row-wrap" key={`row-${row.rowIndex}`}>
               <div className="timelist-row">
                 {row.solves.map((solve, solveIndex) => {
@@ -1134,6 +1166,8 @@ const TimeTable = ({
           )}
         </div>
       )}
+
+      {showMoreSolves}
 
       {!onSolveOpen && selectedSolve && (
         <Detail

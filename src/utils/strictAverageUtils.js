@@ -113,11 +113,11 @@ export function getStrictWindowCandidates(solves, size) {
       j += 1;
     }
 
-    out.push(...buildChunkedWindowsForRange(input.slice(i, j), size, i));
+    for (const window of buildChunkedWindowsForRange(input.slice(i, j), size, i)) out.push(window);
     i = j;
   }
 
-  out.push(...buildWcaRoundWindows(input, size));
+  for (const window of buildWcaRoundWindows(input, size)) out.push(window);
   return out;
 }
 

@@ -1,4 +1,5 @@
 import React, { startTransition, useMemo, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./Stats.css";
 
@@ -1049,26 +1050,23 @@ function findSingleSolve(solves, variant) {
 }
 
 function buildLineSnapshot(solves) {
-  const points = (solves || [])
-    .map((solve, index, arr) => {
-      const value = getSolveDisplayMs(solve);
-      if (!Number.isFinite(value)) return null;
+  const items = solves || [];
+  const points = [];
+  // Only the newest 24 are kept, so walk back from the end.
+  for (let index = items.length - 1; index >= 0 && points.length < 24; index -= 1) {
+    const solve = items[index];
+    const value = getSolveDisplayMs(solve);
+    if (!Number.isFinite(value)) continue;
 
-      const rawDate = solve?.datetime || solve?.createdAt || solve?.DateTime || null;
-      const date = rawDate ? new Date(rawDate) : null;
-      const label =
-        date && Number.isFinite(date.getTime())
-          ? date.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })
-          : String(arr.length - Math.max(0, arr.length - 24) + index);
-
-      return {
-        label,
-        value,
-      };
-    })
-    .filter(Boolean)
-    .slice(-24);
-  return { points };
+    const rawDate = solve?.datetime || solve?.createdAt || solve?.DateTime || null;
+    const date = rawDate ? new Date(rawDate) : null;
+    const label =
+      date && Number.isFinite(date.getTime())
+        ? date.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })
+        : String(Math.min(items.length, 24) + index);
+    points.push({ label, value });
+  }
+  return { points: points.reverse() };
 }
 
 function buildHistogramSnapshot(solves, bucketCount = 8) {
@@ -1076,8 +1074,8 @@ function buildHistogramSnapshot(solves, bucketCount = 8) {
     .map(getSolveDisplayMs)
     .filter((value) => Number.isFinite(value));
   if (!values.length) return { buckets: [] };
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const min = minOf(values);
+  const max = maxOf(values);
   const span = Math.max(1, max - min);
   const size = span / bucketCount;
   const buckets = Array.from({ length: bucketCount }, (_, idx) => ({
@@ -2435,7 +2433,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     const out = [];
     for (const eventSolves of Object.values(sessions || {})) {
       if (!Array.isArray(eventSolves)) continue;
-      out.push(...eventSolves);
+      for (const solve of eventSolves) out.push(solve);
     }
     out.sort((a, b) => {
       const ta = new Date(a?.datetime || "").getTime();
@@ -4126,14 +4124,15 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         minSolveCount == null ? null : Math.max(0, Number(minSolveCount) || 0);
       // A page can come back short (the API caps responses by size), so keep going
       // until the requested solve count is loaded rather than stopping after one page.
-      const pageLimit = Math.max(1, Number(maxPages) || (targetCount != null ? 50 : 1));
+      const pageSize = targetCount != null ? 2000 : DEFAULT_PAGE_FETCH; // 2000 is the API's most
+      const pageLimit = Math.max(1, Number(maxPages) || (targetCount != null ? Infinity : 1));
 
       while (cursor && pagesLoaded < pageLimit) {
         const out = await getSolvesBySessionPage(
           userID,
           String(statsEvent || "").toUpperCase(),
           sessionId,
-          DEFAULT_PAGE_FETCH,
+          pageSize,
           cursor
         );
 
@@ -9211,12 +9210,13 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           const appliedText =
             frame.active && !INDEX_FRAME_PRESETS.includes(frame.n) ? String(frame.n) : "";
           const text = indexDraftText ?? appliedText;
-          const parsed = Math.min(5000, Math.round(Number(text)));
+          const parsed = Math.min(Number.MAX_SAFE_INTEGER, Math.round(Number(text)));
           const pendingN =
             indexDraftText != null &&
             Number.isFinite(parsed) &&
             parsed > 0 &&
-            !(frame.active && parsed === frame.n)
+            // A big count can be asked for again, to switch it to day buckets.
+            !(frame.active && parsed === frame.n && parsed <= LARGE_SOLVE_FRAME)
               ? parsed
               : null;
           indexDraftPendingRef.current = pendingN != null;
@@ -9244,7 +9244,6 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               <input
                 type="number"
                 min="1"
-                max="5000"
                 className="statsScopeIndexInput"
                 placeholder="N"
                 aria-label="Custom solve count"

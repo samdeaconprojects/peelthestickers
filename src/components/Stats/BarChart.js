@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import { formatTime } from "../TimeList/TimeUtils";
 
 function getSolveMs(solve) {
@@ -116,8 +117,8 @@ function buildHistogramSeries(
     return { minTimeSec: 0, maxTimeSec: 0, buckets: [] };
   }
 
-  const minTimeSec = numericTimes.length ? Math.floor(Math.min(...numericTimes) / 1000) : 0;
-  const maxTimeSec = numericTimes.length ? Math.ceil(Math.max(...numericTimes) / 1000) : minTimeSec;
+  const minTimeSec = numericTimes.length ? Math.floor(minOf(numericTimes) / 1000) : 0;
+  const maxTimeSec = numericTimes.length ? Math.ceil(maxOf(numericTimes) / 1000) : minTimeSec;
 
   const orderedKeys = Array.from(counts.keys()).sort((a, b) => {
     if (a === "DNF") return 1;

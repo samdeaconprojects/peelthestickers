@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
+import { maxOf, minOf } from "../../utils/arrayExtremes";
 import LineChartBuilder from "./LineChartBuilder";
 import TimePeriodChart from "./TimePeriodChart";
 import Detail from "../Detail/Detail";
@@ -390,8 +391,8 @@ function getTightAutoScale(values) {
     return { min: 0, max: 2 };
   }
 
-  const minValue = Math.min(...safeValues);
-  const maxValue = Math.max(...safeValues);
+  const minValue = minOf(safeValues);
+  const maxValue = maxOf(safeValues);
   const min = Math.max(0, Math.floor(minValue / 2) * 2);
   const max = Math.max(min + 2, Math.ceil(maxValue / 2) * 2);
 
@@ -409,7 +410,7 @@ function getBaselineScale(values) {
 
   return {
     min: 0,
-    max: Math.max(1, Math.ceil(Math.max(...safeValues))),
+    max: Math.max(1, Math.ceil(maxOf(safeValues))),
   };
 }
 
@@ -462,8 +463,8 @@ function buildProcessedChartData(
     .filter((v) => typeof v === "number" && isFinite(v));
 
   const sortedTimesMs = [...timesMs].sort((a, b) => a - b);
-  const minTime = Math.min(...timesMs);
-  const maxTime = Math.max(...timesMs);
+  const minTime = minOf(timesMs);
+  const maxTime = maxOf(timesMs);
   const robustMinTime = getPercentile(sortedTimesMs, 0.1) ?? minTime;
   const robustMaxTime = getPercentile(sortedTimesMs, 0.9) ?? maxTime;
   const denom = maxTime - minTime || 1;
