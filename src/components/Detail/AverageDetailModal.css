@@ -328,6 +328,20 @@
   padding-right: 4px;
 }
 
+/* The popup scrolls as one, so a big average is reachable to its last solve. */
+.averageDetailOverlay .averageDetailFrame.statFocusModal {
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.averageDetailOverlay .averageDetailBody.statFocusBody,
+.averageDetailOverlay .averageDetailList {
+  max-height: none;
+  overflow: visible;
+}
+
 .averageDetailEmbeddedTable.time-table-container {
   width: 100%;
   min-width: 0;
