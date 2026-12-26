@@ -96,7 +96,7 @@ function getPerfBorderColor(perfClass, paletteStyle) {
   return resolvePaletteColor(paletteStyle, ratio, paletteStyle.primary || "#2EC4B6");
 }
 
-function buildPerfBorderStyle(perfClass, paletteStyle, borderStyle = "solid") {
+export function buildPerfBorderStyle(perfClass, paletteStyle, borderStyle = "solid") {
   const borderColor = getPerfBorderColor(perfClass, paletteStyle);
   if (!borderColor) return undefined;
   return {
@@ -104,7 +104,7 @@ function buildPerfBorderStyle(perfClass, paletteStyle, borderStyle = "solid") {
   };
 }
 
-function buildRank01Map(items) {
+export function buildRank01Map(items) {
   const valid = items
     .filter((it) => typeof it.time === "number" && isFinite(it.time))
     .map((it) => ({ key: it.key, time: it.time }));
@@ -234,7 +234,7 @@ function getSolveDisplayNumber(
   return fallbackNumber;
 }
 
-function getPerfClassByRank01(rank01) {
+export function getPerfClassByRank01(rank01) {
   if (!isFinite(rank01)) return "";
   if (rank01 <= 0.2) return "fastest";
   if (rank01 <= 0.4) return "faster";

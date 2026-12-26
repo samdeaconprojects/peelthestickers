@@ -22,9 +22,10 @@ const TOP_RESULT_KINDS = Object.freeze({
 });
 
 // The few fields ranking needs, so a 100k-solve scan doesn't hold whole items.
-function toSlimSolve(item) {
+function toSlimSolve(item, sortKeyField = "GSI1SK") {
   const ms = getFinalTimeMs(item);
   return {
+    key: String(item?.[sortKeyField] || ""),
     sk: String(item?.SK || ""),
     at: item?.CreatedAt || null,
     sessionID: item?.SessionID || null,
@@ -115,7 +116,7 @@ function describeWindow(solves, start, size, value) {
   };
   if (size === 1) entry.penalty = first.penalty;
   else if (size <= MEMBER_TIMES_MAX_SIZE) {
-    entry.solves = solves.slice(start, start + size).map(({ ms, penalty }) => ({ ms, penalty }));
+    entry.solves = solves.slice(start, start + size).map(({ sk, ms, penalty }) => ({ sk, ms, penalty }));
   }
   return entry;
 }
@@ -146,10 +147,18 @@ function rankTopResults(solves, config, limit = TOP_RESULTS_MAX) {
   return { separate, rolling };
 }
 
+// The times that split a scope's finished solves into five equal groups, fastest
+// first, for coloring a time against all of them. Empty without any.
+function computeTimeCutoffs(solves) {
+  const times = Float64Array.from(solves.filter((s) => s.ms != null), (s) => s.ms).sort();
+  if (!times.length) return [];
+  return [0.2, 0.4, 0.6, 0.8].map((share) => times[Math.floor(share * (times.length - 1))]);
+}
+
 // Ranks every kind from one read of the scope, giving other requests a turn
 // between kinds.
 async function rankAllTopResults(solves) {
-  const out = {};
+  const out = { cutoffs: computeTimeCutoffs(solves) };
   for (const config of Object.values(TOP_RESULT_KINDS)) {
     out[config.key] = rankTopResults(solves, config);
     await new Promise((resolve) => setImmediate(resolve));
@@ -159,7 +168,7 @@ async function rankAllTopResults(solves) {
 
 // Small LRU of finished rankings. Entries are only good for the stats version
 // they were built at, which every solve add, edit and delete bumps.
-function createTopResultsCache(maxEntries = 200) {
+function createTopResultsCache(maxEntries = 50) {
   const entries = new Map();
   return {
     get(key, version) {
@@ -183,6 +192,7 @@ module.exports = {
   toSlimSolve,
   rollingWindowValues,
   rankTopResults,
+  computeTimeCutoffs,
   rankAllTopResults,
   createTopResultsCache,
 };

@@ -116,6 +116,19 @@ const {
   createTopResultsCache,
 } = require("./lib/topResults");
 const {
+  SNAPSHOT_FORMAT,
+  RESAVE_AFTER_CHANGES,
+  RESAVE_AFTER_NEW_SOLVES,
+  nextSolveHistory,
+  journalKeysForMutation,
+  changedKeysSince,
+  compareKeys,
+  planRefresh,
+  packSolves,
+  unpackSolves,
+  splitKeyRanges,
+} = require("./lib/topTimesSnapshot");
+const {
   getSharedMessageActorID,
   isConditionalCheckFailed,
   SHARED_RUN_FORMAT,
@@ -3848,6 +3861,16 @@ async function attemptIncrementalStatsForScope({
   const prevStatsVersion = Number(prev?.StatsVersion);
   const hasPrevStatsVersion = Number.isFinite(prevStatsVersion);
   next.StatsVersion = (hasPrevStatsVersion ? prevStatsVersion : 0) + 1;
+  const sortKeyField = isSession ? "GSI1SK" : "GSI2SK";
+  next.SolveHistory = nextSolveHistory(
+    prev,
+    next.StatsVersion,
+    journalKeysForMutation({
+      removed: removeSolve && toSlimSolve(removeSolve, sortKeyField),
+      added: addSolve && toSlimSolve(addSolve, sortKeyField),
+      lastSolveAt: prev?.LastSolveAt,
+    })
+  );
 
   try {
     await ddb.send(
@@ -5204,6 +5227,8 @@ async function deleteEventScopedItems(userID, event) {
     `SINGLERANK#SESSION#${ev}#`,
     `DAYBUCKET#EVENT#${ev}#`,
     `DAYBUCKETDIRTY#EVENT#${ev}#`,
+    `TOPTIMES#EVENT#${ev}#`,
+    `TOPTIMES#SESSION#${ev}#`,
   ];
 
   const prefixItems = await Promise.all(
@@ -7864,7 +7889,8 @@ app.delete("/api/session/:userID/:event/:sessionID", async (req, res) => {
         if (dayKey) affectedDayKeys.add(dayKey);
       }
 
-      for (const item of sessionTagStatsItems) {
+      const topTimesItems = await queryUserItemsByPrefix(userID, topTimesPrefix({ event, sessionID }));
+      for (const item of [...sessionTagStatsItems, ...topTimesItems]) {
         deleteRequests.push({
           DeleteRequest: {
             Key: { PK: item.PK, SK: item.SK },
@@ -8517,20 +8543,171 @@ app.get("/api/solveWindow/:userID", async (req, res) => {
 const topResultsCache = createTopResultsCache();
 const topResultsInFlight = new Map();
 
-// Every ranking for a scope, from one read of its solves.
-async function buildTopResultsForScope({ userID, event, sessionID }) {
-  const indexName = sessionID ? "GSI1" : "GSI2";
-  const solves = [];
-  for await (const item of iterateQueryItems(ddb, TABLE, {
-    indexName,
-    keyConditionExpression: `${indexName}PK = :pk`,
-    expressionAttributeValues: {
-      ":pk": sessionID ? `SESSION#${userID}#${event}#${sessionID}` : `EVENT#${userID}#${event}`,
-    },
-  })) {
-    solves.push(toSlimSolve(item));
+const TOP_TIMES_READ_RANGES = 24;
+const TOP_TIMES_READ_CONCURRENCY = 4;
+const topTimesSaving = new Set();
+
+function topTimesPrefix({ event, sessionID }) {
+  return sessionID ? `TOPTIMES#SESSION#${event}#${sessionID}#` : `TOPTIMES#EVENT#${event}#`;
+}
+
+// A big read makes dozens of requests; one dead connection shouldn't hang or fail it all.
+async function sendWithStallRetry(command, { timeoutMs = 8000, attempts = 3 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await ddb.send(command, { abortSignal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      const dropped = ["AbortError", "TimeoutError"].includes(err?.name) || err?.code === "ECONNRESET";
+      if (!dropped || attempt >= attempts) throw err;
+      console.warn(`Solve read stalled (${err.name}); retrying`);
+    }
   }
-  return { results: await rankAllTopResults(solves), solveCount: solves.length };
+}
+
+// Slim solves of a scope whose sort key matches `range`, oldest first.
+async function readSlimSolves(scope, { from = null, to = null, at = null } = {}) {
+  const parts = getScopeQueryParts(scope);
+  const values = { ":pk": parts.pkValue };
+  let condition = `${parts.pkAttr} = :pk`;
+  if (at) {
+    condition += ` AND ${parts.skAttr} = :at`;
+    values[":at"] = at;
+  } else if (from && to) {
+    condition += ` AND ${parts.skAttr} BETWEEN :from AND :to`;
+    values[":from"] = from;
+    values[":to"] = to;
+  } else if (from || to) {
+    condition += from ? ` AND ${parts.skAttr} > :from` : ` AND ${parts.skAttr} < :to`;
+    values[from ? ":from" : ":to"] = from || to;
+  }
+
+  const solves = [];
+  let cursor;
+  do {
+    const out = await sendWithStallRetry(
+      new QueryCommand({
+        TableName: TABLE,
+        IndexName: parts.indexName,
+        KeyConditionExpression: condition,
+        ExpressionAttributeValues: values,
+        ProjectionExpression: `SK, ${parts.skAttr}, CreatedAt, SessionID, FinalTimeMs, RawTimeMs, Penalty, IsDNF`,
+        ExclusiveStartKey: cursor,
+      })
+    );
+    for (const item of out.Items || []) solves.push(toSlimSolve(item, parts.skAttr));
+    cursor = out.LastEvaluatedKey;
+  } while (cursor);
+  return solves;
+}
+
+async function readAllSlimSolves(scope, stats) {
+  const ranges = splitKeyRanges(stats?.FirstSolveAt, stats?.LastSolveAt, TOP_TIMES_READ_RANGES);
+  const parts = new Array(ranges.length);
+  await mapWithConcurrency(
+    ranges.map((range, index) => ({ range, index })),
+    TOP_TIMES_READ_CONCURRENCY,
+    async ({ range, index }) => {
+      parts[index] = await readSlimSolves(scope, range);
+    }
+  );
+  return parts.flat();
+}
+
+// The saved copy brought up to `stats`, or null when it needs a full read.
+async function refreshTopTimesSnapshot(scope, stats) {
+  const key = (name) => ({ PK: `USER#${scope.userID}`, SK: `${topTimesPrefix(scope)}${name}` });
+  const metaOut = await ddb.send(
+    new GetCommand({ TableName: TABLE, Key: key("META"), ConsistentRead: true })
+  );
+  const meta = metaOut.Item;
+  const changedKeys = changedKeysSince(meta, stats);
+  if (!changedKeys) return null;
+
+  const chunks = await Promise.all(
+    meta.Chunks.map((id) =>
+      ddb.send(new GetCommand({ TableName: TABLE, Key: key(`CHUNK#${id}`) })).then((out) => out.Item?.Data)
+    )
+  );
+  if (chunks.some((data) => !data)) return null;
+
+  const { kept, reread, readAfter } = planRefresh(await unpackSolves(chunks), changedKeys);
+  const [added, ...current] = await Promise.all([
+    readSlimSolves(scope, { from: readAfter }),
+    ...reread.map((at) => readSlimSolves(scope, { at })),
+  ]);
+  const solves = reread.length ? [...kept, ...current.flat()].sort(compareKeys) : kept;
+  return {
+    solves: solves.concat(added),
+    needsSave: changedKeys.length >= RESAVE_AFTER_CHANGES || added.length >= RESAVE_AFTER_NEW_SOLVES,
+  };
+}
+
+async function saveTopTimesSnapshot(scope, stats, solves) {
+  const PK = `USER#${scope.userID}`;
+  const prefix = topTimesPrefix(scope);
+  const chunks = await packSolves(solves);
+  const existing = await ddb.send(
+    new GetCommand({ TableName: TABLE, Key: { PK, SK: `${prefix}META` }, ConsistentRead: true })
+  );
+  const kept = new Set(existing.Item?.Chunks || []);
+  for (const { id, data } of chunks) {
+    if (kept.has(id)) continue;
+    await ddb.send(
+      new PutCommand({
+        TableName: TABLE,
+        Item: { PK, SK: `${prefix}CHUNK#${id}`, ItemType: "TOPTIMESCHUNK", Data: data },
+      })
+    );
+    // A partition takes about 1 MB of writes a second, and the user's own solves share it.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  const ids = chunks.map(({ id }) => id);
+  const replaced = await ddb.send(
+    new PutCommand({
+      TableName: TABLE,
+      Item: {
+        PK,
+        SK: `${prefix}META`,
+        ItemType: "TOPTIMES",
+        Format: SNAPSHOT_FORMAT,
+        Version: Number(stats.StatsVersion),
+        Epoch: stats.SolveHistory?.epoch || null,
+        Chunks: ids,
+        SolveCount: solves.length,
+        UpdatedAt: nowIso(),
+      },
+      ReturnValues: "ALL_OLD",
+    })
+  );
+  const unused = (replaced.Attributes?.Chunks || []).filter((id) => !ids.includes(id));
+  await deleteItemsByKey(unused.map((id) => ({ PK, SK: `${prefix}CHUNK#${id}` })));
+}
+
+function queueTopTimesSave(scope, stats, solves) {
+  const prefix = `${scope.userID}|${topTimesPrefix(scope)}`;
+  if (topTimesSaving.has(prefix)) return;
+  topTimesSaving.add(prefix);
+  runInBackground(`topTimesSave:${prefix}`, () =>
+    saveTopTimesSnapshot(scope, stats, solves).finally(() => topTimesSaving.delete(prefix))
+  );
+}
+
+async function buildTopResultsForScope(scope, stats) {
+  const version = Number(stats?.StatsVersion);
+  const total = Number(stats?.SolveCountTotal);
+  // The index can trail a save by a moment, so nothing read right after one is kept.
+  const settled =
+    Number.isFinite(version) && Date.now() - new Date(stats?.UpdatedAt || 0).getTime() > 5000;
+
+  const refreshed = await refreshTopTimesSnapshot(scope, stats);
+  // A count that is off means the copy missed something, unless the index is just behind.
+  const usable = refreshed && (!settled || refreshed.solves.length === total);
+  const solves = usable ? refreshed.solves : (await readAllSlimSolves(scope, stats)).sort(compareKeys);
+
+  const keep = settled && solves.length === total;
+  if (keep && (!usable || refreshed.needsSave)) queueTopTimesSave(scope, stats, solves);
+  return { results: await rankAllTopResults(solves), keep };
 }
 
 async function getRankedResultsForScope({ userID, event, sessionID, stats }) {
@@ -8541,14 +8718,9 @@ async function getRankedResultsForScope({ userID, event, sessionID, stats }) {
 
   const flightKey = `${key}@${version}`;
   if (!topResultsInFlight.has(flightKey)) {
-    const build = buildTopResultsForScope({ userID, event, sessionID })
-      .then(({ results, solveCount }) => {
-        // The index can trail a save by a moment. Keep the ranking only when it
-        // saw every solve the stats count, and the last write has had time to land.
-        const settled = Date.now() - new Date(stats?.UpdatedAt || 0).getTime() > 5000;
-        if (Number.isFinite(version) && settled && solveCount === Number(stats?.SolveCountTotal)) {
-          topResultsCache.set(key, version, results);
-        }
+    const build = buildTopResultsForScope({ userID, event, sessionID }, stats)
+      .then(({ results, keep }) => {
+        if (keep) topResultsCache.set(key, version, results);
         return results;
       })
       .finally(() => topResultsInFlight.delete(flightKey));
@@ -8556,6 +8728,42 @@ async function getRankedResultsForScope({ userID, event, sessionID, stats }) {
   }
   return topResultsInFlight.get(flightKey);
 }
+
+async function getTopResultsStats({ userID, event, sessionID }) {
+  const out = await ddb.send(
+    new GetCommand({
+      TableName: TABLE,
+      Key: {
+        PK: `USER#${userID}`,
+        SK: sessionID ? `SESSIONSTATS#${event}#${sessionID}` : `EVENTSTATS#${event}`,
+      },
+      ConsistentRead: true,
+    })
+  );
+  return out.Item || null;
+}
+
+// Cut points for coloring times against every solve: ?event=333[&sessionID=main]
+app.get("/api/topResults/:userID/cutoffs", async (req, res) => {
+  if (!requirePkSk(res)) return;
+
+  const userID = String(req.params.userID || "").trim();
+  const event = normalizeEvent(req.query?.event);
+  const rawSessionID = String(req.query?.sessionID || "").trim();
+  const sessionID = rawSessionID ? normalizeSessionID(rawSessionID) : "";
+
+  if (!userID) return res.status(400).json({ error: "Missing userID" });
+  if (!event) return res.status(400).json({ error: "Missing event" });
+
+  try {
+    const stats = await getTopResultsStats({ userID, event, sessionID });
+    const { cutoffs } = await getRankedResultsForScope({ userID, event, sessionID, stats });
+    return res.json({ ok: true, cutoffs });
+  } catch (e) {
+    console.error("GET /api/topResults/cutoffs error:", e);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
 
 // Best N singles or averages: ?event=333&kind=ao5&limit=25[&sessionID=main][&overlap=true]
 app.get("/api/topResults/:userID", async (req, res) => {
@@ -8574,17 +8782,7 @@ app.get("/api/topResults/:userID", async (req, res) => {
   if (!Object.hasOwn(TOP_RESULT_KINDS, kind)) return res.status(400).json({ error: "Unknown kind" });
 
   try {
-    const statsOut = await ddb.send(
-      new GetCommand({
-        TableName: TABLE,
-        Key: {
-          PK: `USER#${userID}`,
-          SK: sessionID ? `SESSIONSTATS#${event}#${sessionID}` : `EVENTSTATS#${event}`,
-        },
-        ConsistentRead: true,
-      })
-    );
-    const stats = statsOut.Item || null;
+    const stats = await getTopResultsStats({ userID, event, sessionID });
 
     if (kind === "single") {
       const ranks = await getTopSinglesForScope({ userID, event, sessionID, limit });

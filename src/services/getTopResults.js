@@ -17,3 +17,11 @@ export async function getTopResults(
   const out = await apiGet(`/api/topResults/${encodeURIComponent(id)}?${params.toString()}`);
   return Array.isArray(out?.items) ? out.items : [];
 }
+
+// The times that split all of a scope's solves into fifths, fastest first.
+export async function getTimeCutoffs(userID, { event, sessionID = "" } = {}) {
+  const params = new URLSearchParams({ event: String(event || "").toUpperCase() });
+  if (sessionID) params.set("sessionID", String(sessionID));
+  const out = await apiGet(`/api/topResults/${encodeURIComponent(userID)}/cutoffs?${params.toString()}`);
+  return Array.isArray(out?.cutoffs) ? out.cutoffs : [];
+}

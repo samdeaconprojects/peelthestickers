@@ -2096,6 +2096,17 @@ td:nth-child(13) {
     "table table";
 }
 
+/* Session Overview: top times under the summary. */
+.stats-grid--topTimes {
+  grid-template-areas:
+    "header header"
+    "toptimes toptimes"
+    "line   percent"
+    "line   bar"
+    "tagbreakdown tagbreakdown"
+    "table  table";
+}
+
 /* -------------------------------------------------
    CARD BASE
 -------------------------------------------------- */
@@ -2197,6 +2208,7 @@ td:nth-child(13) {
 /* Areas */
 .stats-item--header  { grid-area: header; }
 .stats-item--eventMatrix { grid-area: eventmatrix; }
+.stats-item--topTimes { grid-area: toptimes; padding: 16px 18px; }
 .stats-item--line    { grid-area: line; }
 .stats-item--percent { grid-area: percent; }
 .stats-item--bar     { grid-area: bar; }
@@ -4948,6 +4960,17 @@ input {
     grid-template-areas:
       "header"
       "eventmatrix"
+      "line"
+      "percent"
+      "bar"
+      "tagbreakdown"
+      "table";
+  }
+
+  .stats-grid--topTimes {
+    grid-template-areas:
+      "header"
+      "toptimes"
       "line"
       "percent"
       "bar"

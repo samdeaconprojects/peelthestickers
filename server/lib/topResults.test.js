@@ -8,6 +8,7 @@ const {
   toSlimSolve,
   rollingWindowValues,
   rankTopResults,
+  computeTimeCutoffs,
   createTopResultsCache,
 } = require("./topResults");
 
@@ -77,4 +78,11 @@ test("cache only answers for the version it was built at", () => {
   assert.strictEqual(cache.get("a", 2), null);
   cache.set("b", 1, "two");
   assert.strictEqual(cache.get("a", 1), null);
+});
+
+test("time cutoffs split finished solves into fifths and skip DNFs", () => {
+  const solves = Array.from({ length: 101 }, (_, i) => ({ ms: 5000 + (100 - i) * 10 }));
+  assert.deepStrictEqual(computeTimeCutoffs([...solves, { ms: null }]), [5200, 5400, 5600, 5800]);
+  assert.deepStrictEqual(computeTimeCutoffs([{ ms: 9000 }]), [9000, 9000, 9000, 9000]);
+  assert.deepStrictEqual(computeTimeCutoffs([{ ms: null }]), []);
 });

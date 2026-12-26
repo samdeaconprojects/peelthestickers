@@ -1,3 +1,4 @@
+const { startSolveHistory } = require("./topTimesSnapshot");
 const {
   QueryCommand,
   GetCommand,
@@ -3060,6 +3061,8 @@ async function putStatsItemWithVersionBump(ddb, tableName, item) {
     ...item,
     StatsVersion: (Number.isFinite(prevVersion) ? prevVersion : 0) + 1,
   };
+  // A recompute follows changes nobody listed (an import, a bulk delete).
+  if (item.ItemType !== "TAGSTATS") next.SolveHistory = startSolveHistory(next.StatsVersion);
 
   await ddb.send(new PutCommand({ TableName: tableName, Item: next }));
   return next;

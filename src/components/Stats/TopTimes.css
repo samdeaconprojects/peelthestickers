@@ -1,0 +1,182 @@
+/* Top times card in the session Overview. Tiles come from TimeTable.css. */
+.topTimes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: white;
+}
+
+.topTimesHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.topTimesTitle {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.topTimesOverlap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topTimesOverlap input {
+  width: auto;
+  margin: 0;
+}
+
+.topTimesBody {
+  transition: opacity 0.14s ease;
+}
+
+.topTimesBody.is-loading {
+  opacity: 0.5;
+}
+
+.topTimesGrid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 12px 6px;
+}
+
+.topTimesGrid .timelist-row-cell-index b {
+  color: white;
+}
+
+.topTimes [aria-busy="true"] {
+  cursor: progress;
+}
+
+.topTimesRows .timelist-row-wrap {
+  align-items: center;
+  gap: 8px;
+}
+
+.topTimesRows .timelist-row-cell.topTimesDropped {
+  border-style: dashed !important;
+}
+
+.topTimesRank {
+  flex: 0 0 26px;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #999;
+  font-variant-numeric: tabular-nums;
+}
+
+.topTimesRows .timelist-row {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  align-items: stretch;
+}
+
+.topTimesRows.timelist-rows-view--3 .timelist-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+}
+
+.topTimesAverage {
+  height: auto;
+  min-height: 42px;
+  place-content: center;
+  gap: 2px;
+  font: inherit;
+  color: white;
+  cursor: pointer;
+  /* App.css dims every <button> to 50% */
+  opacity: 1;
+}
+
+.topTimesAverage:hover,
+.topTimesAverage:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.topTimesHeader .time-table-toggle {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.topTimesHeader .time-table-toolbar-group {
+  gap: 6px;
+}
+
+.topTimesGroupLabel {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.topTimesDate {
+  font-size: 0.68rem;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+/* Short averages sit two to a line when there is room. */
+@media (min-width: 1101px) {
+  .topTimesRows.timelist-rows-view--3,
+  .topTimesRows.timelist-rows-view--5 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 20px;
+  }
+}
+
+/* Keep an Ao12 on one line until the phone layout. */
+@media (min-width: 641px) {
+  .topTimesRows.timelist-rows-view--5 .timelist-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  }
+
+  .topTimesRows.timelist-rows-view--12 .timelist-row {
+    grid-template-columns: repeat(12, minmax(0, 1fr)) auto;
+    gap: 4px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1100px) {
+  .topTimesRows.timelist-rows-view--12 .timelist-row-cell {
+    padding: 5px 0;
+    font-size: 0.86rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .topTimesRows.timelist-rows-view--3 .timelist-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .topTimesRows .timelist-row-cell {
+    padding: 5px 0;
+    font-size: 0.95rem;
+  }
+
+  .topTimesRank {
+    flex-basis: 18px;
+  }
+}
+
+@media (max-width: 900px) {
+  .topTimesGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.topTimesEmpty,
+.topTimesError {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.topTimesEmpty {
+  padding: 24px 12px;
+  text-align: center;
+}
