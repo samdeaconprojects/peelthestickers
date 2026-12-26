@@ -20,6 +20,7 @@ import { PENALTY_SLICE_COLORS } from "./PieChartBuilder";
 import TagBreakdownPie from "./TagBreakdownPie";
 import StepSplits from "./StepSplits";
 import StatFocusModal from "./StatFocusModal";
+import TopResultsModal from "./TopResultsModal";
 import { computeSolveIndexOffset } from "./solveIndexOffset";
 import { LARGE_SOLVE_FRAME, findLastSolvesStartDay } from "./lastSolvesDayRange";
 import AllEventsTimeMatrix from "./AllEventsTimeMatrix";
@@ -2230,6 +2231,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const [focusedLineChartControls, setFocusedLineChartControls] = useState(null);
   const [selectedSolve, setSelectedSolve] = useState(null);
   const [selectedAverageDetail, setSelectedAverageDetail] = useState(null);
+  const [topResultsOpen, setTopResultsOpen] = useState(false);
   const [expensiveStatsPrompt, setExpensiveStatsPrompt] = useState(null);
   const [tableCompareView, setTableCompareView] = useState("primary");
   const [tagBreakdownCompareView, setTagBreakdownCompareView] = useState("primary");
@@ -7808,6 +7810,47 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     [readOnly, user?.UserID]
   );
 
+  const topResultEvents = useMemo(
+    () => baseEventOptions.map((value) => ({ value, label: getEventDisplayMeta(value).label })),
+    [baseEventOptions]
+  );
+  const topResultsInitialEvent = useMemo(() => {
+    const current = String(statsEvent || "").toUpperCase();
+    if (baseEventOptions.includes(current)) return current;
+    return baseEventOptions.includes("333") ? "333" : baseEventOptions[0] || "";
+  }, [baseEventOptions, statsEvent]);
+
+  // Opens a Top times row: the solve itself, or the average with all its solves.
+  const openTopResult = useCallback(
+    async ({ entry, rank, kind, event, sessionID: scopeSessionID }) => {
+      try {
+        const items = await getSolveWindowFromStart(
+          user?.UserID,
+          event,
+          scopeSessionID,
+          entry.startSolveSK,
+          kind.size
+        );
+        const solves = (items || []).map(normalizeSolve).filter(Boolean);
+        if (solves.length !== kind.size || solves[0].solveRef !== entry.startSolveSK) return false;
+        if (kind.size === 1) {
+          openSolveDetail(solves[0]);
+        } else {
+          setSelectedAverageDetail({
+            title: `${kind.label} #${rank}`,
+            subtitle: `${getEventDisplayMeta(event).label} · Top times`,
+            solves,
+          });
+        }
+        return true;
+      } catch (error) {
+        console.warn("Failed to open top result:", error);
+        return false;
+      }
+    },
+    [normalizeSolve, openSolveDetail, user?.UserID]
+  );
+
   // Solve list for one tag-breakdown slice. Raw buckets carry their solves; a
   // bucket-backed (aggregate) slice is loaded from the tag index and clipped to
   // the visible date range. The list is a snapshot kept in step with bulk edits,
@@ -11237,14 +11280,26 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         <div
           className={`statsTopLeft ${statsViewMode === "standard" ? "statsTopLeft--standard" : "statsTopLeft--time"}`}
         >
-          {renderLevelToggle({
-            view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
-            onViewChange: handlePrimaryLevelChange,
-            // All events steps back into a single session; a picked group stays a group.
-            sessionViewLabel:
-              statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
-            accentColor: primaryAccentColor,
-          })}
+          <div className="statsTopLevelGroup">
+            {renderLevelToggle({
+              view: compareEnabled && statsViewMode !== "time" ? null : primaryLevel,
+              onViewChange: handlePrimaryLevelChange,
+              // All events steps back into a single session; a picked group stays a group.
+              sessionViewLabel:
+                statsViewMode === "time" && scopeEvents !== ALL_EVENTS ? "Sessions" : "Session",
+              accentColor: primaryAccentColor,
+            })}
+            {user?.UserID && baseEventOptions.length ? (
+              <button
+                type="button"
+                className="statsTopTimesBtn"
+                onClick={() => setTopResultsOpen(true)}
+                title="Fastest singles and averages for any event"
+              >
+                Top times
+              </button>
+            ) : null}
+          </div>
           <div
             className={`statsCompareShell ${
               useSharedCompareRail ? "statsCompareShell--linked" : ""
@@ -11489,6 +11544,21 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           onTagColorsChange={handleSelectedSolveTagColorsChange}
         />
       )}
+
+      <TopResultsModal
+        isOpen={topResultsOpen}
+        // Escape reaches every open modal; only the one on top should close.
+        onClose={() => {
+          if (!selectedSolve && !selectedAverageDetail) setTopResultsOpen(false);
+        }}
+        userID={user?.UserID}
+        events={topResultEvents}
+        initialEvent={topResultsInitialEvent}
+        sessionsList={sessionsList}
+        profileColor={user?.Color || user?.color || "#2EC4B6"}
+        refreshKey={statsMutationTick}
+        onOpenResult={openTopResult}
+      />
 
       <AverageDetailModal
         isOpen={!!selectedAverageDetail}

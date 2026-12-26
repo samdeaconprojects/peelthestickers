@@ -109,6 +109,13 @@ const {
 } = require("./lib/visibility");
 const { buildScopedSolvesQuery, buildResumeKey } = require("./lib/scopedSolvesQuery");
 const {
+  TOP_RESULTS_MAX,
+  TOP_RESULT_KINDS,
+  toSlimSolve,
+  rankAllTopResults,
+  createTopResultsCache,
+} = require("./lib/topResults");
+const {
   getSharedMessageActorID,
   isConditionalCheckFailed,
   SHARED_RUN_FORMAT,
@@ -3053,7 +3060,7 @@ function buildSingleRankMutationRequests({ userID, oldSolve = null, newSolve = n
 async function getTopSinglesForScope({ userID, event, sessionID = null, limit = 10 }) {
   const ev = normalizeEvent(event);
   const sid = sessionID ? normalizeSessionID(sessionID) : null;
-  const max = Math.max(1, Math.min(50, Number(limit || 10)));
+  const max = Math.max(1, Math.min(TOP_RESULTS_MAX, Number(limit || 10)));
   const prefix = sid
     ? `SINGLERANK#SESSION#${ev}#${sid}#`
     : `SINGLERANK#EVENT#${ev}#`;
@@ -6420,6 +6427,7 @@ const SECTION_GET_PREFIXES = [
   ["/api/wca/competitions/", "fullStats"],
   ["/api/solves/", "fullStats"],
   ["/api/solveWindow/", "fullStats"],
+  ["/api/topResults/", "fullStats"],
   ["/api/solvesByTag/", "fullStats"],
   ["/api/solvesScoped/", "fullStats"],
   ["/api/posts/", "posts"],
@@ -8487,16 +8495,118 @@ app.get("/api/solveWindow/:userID", async (req, res) => {
         KeyConditionExpression: keyConditionExpression,
         ExpressionAttributeValues: {
           ":pk": scopePk,
-          ":start": `${createdAt}#${solveID}`,
+          // GSI2SK has the session between the date and the id, so event scope can
+          // only seek to the date. Solves sharing it (WCA imports) are skipped below.
+          ":start": hasSessionScope ? `${createdAt}#${solveID}` : `${createdAt}#`,
         },
         ScanIndexForward: true,
-        Limit: n,
+        Limit: hasSessionScope ? n : n + 25,
       })
     );
 
-    return res.json({ ok: true, items: out.Items || [] });
+    const items = out.Items || [];
+    const startIndex = Math.max(0, items.findIndex((item) => item?.SK === startSolveRef));
+    return res.json({ ok: true, items: items.slice(startIndex, startIndex + n) });
   } catch (e) {
     console.error("GET /api/solveWindow error:", e);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
+
+// -------------------- TOP RESULTS --------------------
+const topResultsCache = createTopResultsCache();
+const topResultsInFlight = new Map();
+
+// Every ranking for a scope, from one read of its solves.
+async function buildTopResultsForScope({ userID, event, sessionID }) {
+  const indexName = sessionID ? "GSI1" : "GSI2";
+  const solves = [];
+  for await (const item of iterateQueryItems(ddb, TABLE, {
+    indexName,
+    keyConditionExpression: `${indexName}PK = :pk`,
+    expressionAttributeValues: {
+      ":pk": sessionID ? `SESSION#${userID}#${event}#${sessionID}` : `EVENT#${userID}#${event}`,
+    },
+  })) {
+    solves.push(toSlimSolve(item));
+  }
+  return { results: await rankAllTopResults(solves), solveCount: solves.length };
+}
+
+async function getRankedResultsForScope({ userID, event, sessionID, stats }) {
+  const key = JSON.stringify([userID, event, sessionID]);
+  const version = Number(stats?.StatsVersion);
+  const cached = topResultsCache.get(key, version);
+  if (cached) return cached;
+
+  const flightKey = `${key}@${version}`;
+  if (!topResultsInFlight.has(flightKey)) {
+    const build = buildTopResultsForScope({ userID, event, sessionID })
+      .then(({ results, solveCount }) => {
+        // The index can trail a save by a moment. Keep the ranking only when it
+        // saw every solve the stats count, and the last write has had time to land.
+        const settled = Date.now() - new Date(stats?.UpdatedAt || 0).getTime() > 5000;
+        if (Number.isFinite(version) && settled && solveCount === Number(stats?.SolveCountTotal)) {
+          topResultsCache.set(key, version, results);
+        }
+        return results;
+      })
+      .finally(() => topResultsInFlight.delete(flightKey));
+    topResultsInFlight.set(flightKey, build);
+  }
+  return topResultsInFlight.get(flightKey);
+}
+
+// Best N singles or averages: ?event=333&kind=ao5&limit=25[&sessionID=main][&overlap=true]
+app.get("/api/topResults/:userID", async (req, res) => {
+  if (!requirePkSk(res)) return;
+
+  const userID = String(req.params.userID || "").trim();
+  const event = normalizeEvent(req.query?.event);
+  const rawSessionID = String(req.query?.sessionID || "").trim();
+  const sessionID = rawSessionID ? normalizeSessionID(rawSessionID) : "";
+  const kind = String(req.query?.kind || "single").trim().toLowerCase();
+  const limit = Math.max(1, Math.min(TOP_RESULTS_MAX, Math.floor(Number(req.query?.limit)) || 10));
+  const overlap = String(req.query?.overlap || "") === "true";
+
+  if (!userID) return res.status(400).json({ error: "Missing userID" });
+  if (!event) return res.status(400).json({ error: "Missing event" });
+  if (!Object.hasOwn(TOP_RESULT_KINDS, kind)) return res.status(400).json({ error: "Unknown kind" });
+
+  try {
+    const statsOut = await ddb.send(
+      new GetCommand({
+        TableName: TABLE,
+        Key: {
+          PK: `USER#${userID}`,
+          SK: sessionID ? `SESSIONSTATS#${event}#${sessionID}` : `EVENTSTATS#${event}`,
+        },
+        ConsistentRead: true,
+      })
+    );
+    const stats = statsOut.Item || null;
+
+    if (kind === "single") {
+      const ranks = await getTopSinglesForScope({ userID, event, sessionID, limit });
+      // Scopes from before SINGLERANK can be missing rows; rank those from the solves.
+      if (stats && ranks.length >= Math.min(limit, Number(stats.SolveCountIncluded || 0))) {
+        const items = ranks.map((rank) => ({
+          ms: Number(rank.FinalTimeMs),
+          penalty: rank.Penalty || "",
+          startSolveSK: rank.SolveSK,
+          startAt: rank.CreatedAt || null,
+          endAt: rank.CreatedAt || null,
+          sessionID: rank.SessionID || null,
+        }));
+        return res.json({ ok: true, items });
+      }
+    }
+
+    const results = await getRankedResultsForScope({ userID, event, sessionID, stats });
+    const items = results[kind][overlap ? "rolling" : "separate"].slice(0, limit);
+    return res.json({ ok: true, items });
+  } catch (e) {
+    console.error("GET /api/topResults error:", e);
     return res.status(500).json({ error: "Server error" });
   }
 });

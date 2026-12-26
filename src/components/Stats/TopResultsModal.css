@@ -1,0 +1,253 @@
+.statFocusModal--topResults {
+  position: relative;
+  box-sizing: border-box;
+  width: min(960px, calc(100vw - 56px));
+  /* Same height for every list, so switching Ao5 -> Ao12 doesn't move the buttons. */
+  height: min(820px, calc(100vh - 56px));
+  /* Portaled outside the stats page, so it can't inherit its text colour. */
+  color: var(--secondary-color, white);
+  display: flex;
+  flex-direction: column;
+}
+
+.statFocusBody.statFocusBody--topResults {
+  display: block;
+  flex: 1 1 auto;
+}
+
+/* Close sits in the title row rather than taking one of its own. */
+.statFocusModal--topResults .statFocusActions {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+}
+
+.topResultsControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.topResultsControls button,
+.topResultsRow {
+  /* App.css dims every <button> to 50% */
+  opacity: 1;
+}
+
+.topResultsControls select {
+  width: auto;
+  max-width: 190px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #1c2529;
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.topResultsSegmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.topResultsSegmented button {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.topResultsSegmented button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.topResultsSegmented button.is-active {
+  background: color-mix(in srgb, var(--top-results-accent, #2ec4b6) 40%, transparent);
+}
+
+.topResultsOverlap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topResultsOverlap input {
+  width: auto;
+  margin: 0;
+}
+
+.topResultsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.topResultsRow {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  display: grid;
+  grid-template-columns: 34px 84px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.topResultsRow:hover,
+.topResultsRow:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.topResultsRow[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.topResultsRank {
+  color: rgba(255, 255, 255, 0.6);
+  text-align: right;
+}
+
+.topResultsValue {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.topResultsSolves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 13px;
+}
+
+.topResultsSolves .is-dropped {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.topResultsMeta {
+  display: flex;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 13px;
+}
+
+.topResultsEmpty {
+  padding: 32px 12px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Stats top bar: Top times sits under the level toggle, so it takes no width
+   from the scope row beside it. */
+.statsTopLevelGroup {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.statsTopLevelGroup .statsScopeLayoutToggle--standalone {
+  flex: 1 1 auto;
+}
+
+.statsTopTimesBtn {
+  appearance: none;
+  box-sizing: border-box;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.8);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 1;
+}
+
+.statsTopTimesBtn:only-child {
+  height: 100%;
+}
+
+.statsTopTimesBtn:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 900px) {
+  .statsTopLevelGroup {
+    flex-direction: row;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .statsTopLevelGroup .statsScopeLayoutToggle--standalone {
+    width: auto;
+  }
+
+  .statsTopTimesBtn {
+    height: auto;
+    min-height: 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  .statFocusModal--topResults {
+    width: calc(100vw - 28px);
+    height: calc(100vh - 28px);
+  }
+
+  .topResultsRow {
+    grid-template-columns: 26px auto minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+
+  .topResultsMeta {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  .topResultsSolves {
+    grid-column: 2 / -1;
+  }
+
+  .topResultsSolves:empty {
+    display: none;
+  }
+}
