@@ -10183,6 +10183,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     // Primary row (no compare): multi-scope labels, the quick All-events hop,
     // and no tag button when several events are in scope.
     scopeLabels = null,
+    // This row's solves are the view on the page (rather than its Overview).
+    selected = false,
   }) => {
     const meta = getEventDisplayMeta(scopeLabels ? scopeLabels.iconEvent : eventValue);
     const eventLabel = scopeLabels ? scopeLabels.events : meta.label;
@@ -10198,7 +10200,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       <div
         className={`statsScopeRow statsScopeRow--clickable ${
           statsViewMode === "time" ? "statsScopeRow--time" : ""
-        } ${loading ? "is-loading" : ""}`}
+        } ${selected ? "is-selected" : ""} ${loading ? "is-loading" : ""}`}
         role="button"
         tabIndex={0}
         style={{
@@ -10208,7 +10210,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           "--stats-scope-row-border": `${activeTone}4d`,
           "--stats-scope-row-border-hover": `${activeTone}a6`,
           background:
-            loading || !hasActiveTags || settings?.statsTopBarBackground !== true
+            selected || loading || !hasActiveTags || settings?.statsTopBarBackground !== true
               ? undefined
               : `color-mix(in srgb, ${activeTone} 16%, rgba(255,255,255,0.06))`,
           boxShadow: loading ? undefined : `inset 0 0 0 1px ${activeTone}22`,
@@ -10553,6 +10555,16 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     statsContainerVars["--stats-overview-mini-bg"] = "transparent";
   }
 
+  // Which top bar tile is filled in: the scope row's solves or its Overview.
+  // Held with the page, so the two tiles always switch together.
+  const heldPage = statsBodyHeld ? drawnPageRef.current : null;
+  const primaryOverviewActive = heldPage
+    ? heldPage.primaryOverviewActive
+    : showAllActive || isAllTimeBucketOverview;
+  const compareOverviewActive = heldPage
+    ? heldPage.compareOverviewActive
+    : effectiveCompareShowAllActive || isCompareAllTimeBucketOverview;
+
   // Averages over every loaded solve, so held like the charts.
   const statsOverview = statsBodyHeld && drawnPageRef.current ? drawnPageRef.current.overview : (
         <>
@@ -10561,7 +10573,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             overallStats={canonicalOverallStats}
             allowOverallDerived={allowOverallDerivedMetrics}
             profileColor={primaryAccentColor}
-            active={showAllActive || isAllTimeBucketOverview}
+            active={primaryOverviewActive}
             disabled={!canShowAll && !isPrimaryAllTimeRange}
             loading={loadingAllSolves || primaryOverallSummaryLoading}
             onClick={
@@ -10577,7 +10589,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               overallSolves={compareFilteredRawSolves}
               overallStats={compareOverallStats}
               profileColor={compareStyle?.primary || "#7c8cff"}
-              active={effectiveCompareShowAllActive || isCompareAllTimeBucketOverview}
+              active={compareOverviewActive}
               disabled={
                 linkStatsControls
                   ? !canShowAll && !isPrimaryAllTimeRange
@@ -11252,7 +11264,14 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   );
 
   useLayoutEffect(() => {
-    if (!statsBodyHeld) drawnPageRef.current = { overview: statsOverview, body: statsBody };
+    if (!statsBodyHeld) {
+      drawnPageRef.current = {
+        overview: statsOverview,
+        body: statsBody,
+        primaryOverviewActive,
+        compareOverviewActive,
+      };
+    }
   });
 
   return (
@@ -11323,6 +11342,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 dateSummary: primaryDateSummary,
                 scopeModalKey: "primary",
                 scopeLabels: compareEnabled ? null : primaryScopeLabels,
+                selected: !primaryOverviewActive,
               })}
 
               {compareEnabled &&
@@ -11336,6 +11356,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   dateSummary: compareDateSummary,
                   loading: compareLoading,
                   scopeModalKey: "compare",
+                  selected: !compareOverviewActive,
                 })}
             </div>
 

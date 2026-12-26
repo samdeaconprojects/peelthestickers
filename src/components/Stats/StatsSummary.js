@@ -2719,7 +2719,11 @@ export const StatsSummaryOverviewMini = React.memo(function StatsSummaryOverview
   const resolvedProfileColor = normalizeHexColor(profileColor, "#50B6FF");
   const cardStyle = useMemo(
     () => ({
-      background: `var(--stats-overview-mini-bg, ${withAlpha(resolvedProfileColor, active ? 0.26 : 0.13)})`,
+      // The selected view is always filled in, even with the top bar's fill setting off.
+      // Keep in step with .statsScopeRow.is-selected.
+      background: active
+        ? withAlpha(resolvedProfileColor, 0.36)
+        : `var(--stats-overview-mini-bg, ${withAlpha(resolvedProfileColor, 0.13)})`,
       // Match the stat cards' border (container color mode) unless active.
       "--ss-mini-border": active
         ? withAlpha(resolvedProfileColor, 1)

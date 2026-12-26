@@ -351,6 +351,16 @@ td:nth-child(13) {
   background: var(--stats-scope-chip-bg);
 }
 
+/* The view on the page (these solves vs the Overview) is filled in, whatever the
+   top bar fill setting. Matches the active .ssOverviewMini. */
+.statsPageRoot .statsScopeRow.is-selected {
+  background: color-mix(in srgb, var(--stats-scope-active-accent) 36%, transparent);
+}
+
+.statsPageRoot .statsScopeRow.is-selected:not(.is-loading) {
+  border-color: var(--stats-scope-active-accent);
+}
+
 .statsCompareControls--standard .statsScopeRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
