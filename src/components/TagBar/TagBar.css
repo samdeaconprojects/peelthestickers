@@ -664,6 +664,18 @@
 
 /* Phone layout: tag chips sit in one wrapped row under the scramble. */
 @media (max-width: 640px) {
+  /* Any transform here, even translateX(0), makes the fixed popover size itself
+     to this narrow box instead of the screen. */
+  .tagHomeWrap:not(.is-collapsed) .tagHomeContent {
+    transform: none;
+  }
+
+  /* Below 16px, iOS zooms the page when the field is focused. */
+  .tagHomePopover .tagEditorInput {
+    min-width: 0;
+    font-size: 16px;
+  }
+
   .home-tag-dock .tagHomeWrap {
     --tag-home-max-width: 100%;
     width: 100%;
@@ -767,5 +779,13 @@
     overflow-y: auto;
     padding: 16px;
     box-sizing: border-box;
+    /* It covers the scramble and timer here, so nothing may show through. */
+    background: rgb(var(--player-bar-bg-rgb));
+  }
+
+  /* While open, sit above the scramble button and its arrows (z-index 500).
+     !important because the dock's own z-index is inline. */
+  .home-tag-dock:has(.tagHomePopover) {
+    z-index: 600 !important;
   }
 }
