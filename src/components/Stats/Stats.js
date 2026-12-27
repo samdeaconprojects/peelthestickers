@@ -10185,7 +10185,14 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     scopeLabels = null,
     // This row's solves are the view on the page (rather than its Overview).
     selected = false,
+    // Set while the Overview is the view: a click anywhere on the row switches back
+    // to its solves, and only the next click opens the scope popup.
+    onSwitchBack = null,
   }) => {
+    const openSection = (section) => {
+      if (onSwitchBack) onSwitchBack();
+      else openScopeModal(scopeModalKey, section);
+    };
     const meta = getEventDisplayMeta(scopeLabels ? scopeLabels.iconEvent : eventValue);
     const eventLabel = scopeLabels ? scopeLabels.events : meta.label;
     const puzzleEvent = meta.puzzleEvent;
@@ -10203,6 +10210,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
         } ${selected ? "is-selected" : ""} ${loading ? "is-loading" : ""}`}
         role="button"
         tabIndex={0}
+        title={onSwitchBack ? "Back to these solves" : undefined}
         style={{
           "--stats-scope-active-accent": activeTone,
           "--stats-scope-active-accent-soft": `${activeTone}22`,
@@ -10215,11 +10223,11 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               : `color-mix(in srgb, ${activeTone} 16%, rgba(255,255,255,0.06))`,
           boxShadow: loading ? undefined : `inset 0 0 0 1px ${activeTone}22`,
         }}
-        onClick={() => openScopeModal(scopeModalKey, "event")}
+        onClick={() => openSection("event")}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            openScopeModal(scopeModalKey, "event");
+            openSection("event");
           }
         }}
       >
@@ -10232,7 +10240,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               className="statsScopeSummaryChip statsScopeSummaryChip--eventIcon"
               onClick={(e) => {
                 e.stopPropagation();
-                openScopeModal(scopeModalKey, "event");
+                openSection("event");
               }}
               aria-label={`${eventLabel} icon`}
             >
@@ -10255,7 +10263,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             className="statsScopeSummaryChip statsScopeSummaryChip--event"
             onClick={(e) => {
               e.stopPropagation();
-              openScopeModal(scopeModalKey, "event");
+              openSection("event");
             }}
           >
             <span className="statsScopeSummaryChipValue statsScopeSummaryChipValue--event">
@@ -10268,7 +10276,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             className="statsScopeSummaryChip statsScopeSummaryChip--session"
             onClick={(e) => {
               e.stopPropagation();
-              openScopeModal(scopeModalKey, "session");
+              openSection("session");
             }}
           >
             <span className="statsScopeSummaryChipValue">
@@ -10282,7 +10290,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               className="statsScopeSummaryChip statsScopeSummaryChip--tags"
               onClick={(e) => {
                 e.stopPropagation();
-                openScopeModal(scopeModalKey, "tags");
+                openSection("tags");
               }}
               aria-label="Edit tag filters"
               title="Edit tag filters"
@@ -10313,7 +10321,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
               className="statsScopeSummaryChip statsScopeSummaryChip--tagIcon"
               onClick={(e) => {
                 e.stopPropagation();
-                openScopeModal(scopeModalKey, "tags");
+                openSection("tags");
               }}
               aria-label="Add tag filter"
               title="Add tag filter"
@@ -10331,7 +10339,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
             className={`statsScopeSummaryChip statsScopeSummaryChip--date ${rangePreview ? "is-preview" : ""}`}
             onClick={(e) => {
               e.stopPropagation();
-              openScopeModal(scopeModalKey, "date");
+              openSection("date");
             }}
           >
             <span className="statsScopeDatePrimary">
@@ -10535,7 +10543,17 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const isCompareAllTimeRange =
     compareDateFilterStart === ALL_TIME_START_DAY && !!compareDateFilterEnd;
   const handleExitPrimaryOverview = () => {
-    void applyPrimaryDateRange("", "");
+    setShowAllActive(false);
+    // The Everything view's range is its own; there only "show all" is dropped.
+    if (statsViewMode === "standard") void applyPrimaryDateRange("", "");
+  };
+  const handleExitCompareOverview = () => {
+    if (linkStatsControls) {
+      handleExitPrimaryOverview();
+      return;
+    }
+    setCompareShowAllActive(false);
+    applyCompareDateRange("", "");
   };
   // Ranks whole sessions, so it only fits the untagged all-time Overview.
   const showTopTimes =
@@ -10558,12 +10576,10 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   // Which top bar tile is filled in: the scope row's solves or its Overview.
   // Held with the page, so the two tiles always switch together.
   const heldPage = statsBodyHeld ? drawnPageRef.current : null;
-  const primaryOverviewActive = heldPage
-    ? heldPage.primaryOverviewActive
-    : showAllActive || isAllTimeBucketOverview;
-  const compareOverviewActive = heldPage
-    ? heldPage.compareOverviewActive
-    : effectiveCompareShowAllActive || isCompareAllTimeBucketOverview;
+  const primaryInOverview = showAllActive || isAllTimeBucketOverview;
+  const compareInOverview = effectiveCompareShowAllActive || isCompareAllTimeBucketOverview;
+  const primaryOverviewActive = heldPage ? heldPage.primaryOverviewActive : primaryInOverview;
+  const compareOverviewActive = heldPage ? heldPage.compareOverviewActive : compareInOverview;
 
   // Averages over every loaded solve, so held like the charts.
   const statsOverview = statsBodyHeld && drawnPageRef.current ? drawnPageRef.current.overview : (
@@ -11343,6 +11359,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 scopeModalKey: "primary",
                 scopeLabels: compareEnabled ? null : primaryScopeLabels,
                 selected: !primaryOverviewActive,
+                onSwitchBack: primaryInOverview ? handleExitPrimaryOverview : null,
               })}
 
               {compareEnabled &&
@@ -11357,6 +11374,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   loading: compareLoading,
                   scopeModalKey: "compare",
                   selected: !compareOverviewActive,
+                  onSwitchBack: compareInOverview ? handleExitCompareOverview : null,
                 })}
             </div>
 
