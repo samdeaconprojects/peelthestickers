@@ -1669,8 +1669,8 @@
 }
 
 .ssSharedSummaryGrid--overall .ssSharedMetricStack {
-  gap: 0;
-  padding-top: 1px;
+  gap: 2px;
+  padding-top: 5px;
 }
 
 .ssSharedSummaryGrid--overall .ssTileMetricValueBlock {
@@ -1685,11 +1685,6 @@
 .ssSharedSummaryGrid--overall .ssTileMetricValue.ssMetricValue--best {
   font-size: clamp(1.26rem, 1.4vw, 1.46rem);
   color: var(--ss-overall-best);
-  transform: translateY(5px);
-}
-
-.ssSharedSummaryGrid--overall .ssTileMetricValueBlock--worst {
-  margin-top: -2px;
 }
 
 .ssSharedSummaryGrid--overall .ssTileMetricValueBlock {
@@ -1768,43 +1763,6 @@
 }
 
 @media (max-width: 1300px) {
-  .ssSharedSummaryGrid {
-    grid-template-columns: minmax(132px, 1fr) repeat(5, minmax(86px, 1fr));
-  }
-
-  /* Narrow: Mean | Med | SD | +2 Count | DNF Count | Sum in one line, full
-     width under the metric columns, instead of two stacked side columns. */
-  .ssSharedSummarySpacer:has(+ .ssSharedMetaGroup) {
-    display: none;
-  }
-
-  .ssSharedMetaGroup {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: baseline;
-    row-gap: 6px;
-    padding: 6px 8px 8px;
-  }
-
-  .ssSharedMetaGroup .ssSharedMetricColumn--meta,
-  .ssSharedMetaGroup .ssSharedMetaStack {
-    display: contents;
-  }
-
-  .ssSharedMetaGroup .ssSharedMetaRow {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 7px;
-    padding: 0 14px;
-    border-left: 1px solid rgba(243, 244, 246, 0.16);
-  }
-
-  .ssSharedMetaGroup > :first-child .ssSharedMetaRow:first-child {
-    border-left: none;
-  }
-
   .ssMetricGrid--current,
   .ssOverallMetricGrid {
     grid-template-columns: repeat(2, minmax(180px, 1fr));
@@ -1831,10 +1789,6 @@
 
   .ssCurrentSummaryGrid {
     gap: 10px;
-  }
-
-  .ssSharedSummaryGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .ssMetricGrid {
@@ -1871,10 +1825,6 @@
 }
 
 @media (max-width: 820px) {
-  .ssSharedSummaryGrid {
-    grid-template-columns: 1fr;
-  }
-
   .ssCurrentSummaryGrid,
   .ssCurrentTileLayout,
   .ssMetricTileGrid,
@@ -2179,69 +2129,94 @@ button.ssCompareLeadSide:focus-visible {
   display: contents;
 }
 
-/* Phones: the solve count runs across the top, the averages sit four to a row,
-   and Mean / Med / SD / +2 / DNF / Sum form an even three-column block. */
-@media (max-width: 640px) {
-  .ssSharedSummaryGrid,
-  .ssCard--viewRow .ssSharedSummaryGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px 4px;
+/* The summary grid follows its card's width, not the window's: the same card is
+   narrower beside a sidebar, in a post or on a profile. */
+.ssCard--viewRow .ssViewBody,
+.ssOverallBody {
+  container: ss-summary / inline-size;
+}
+
+.ssCompareMetaGroup {
+  display: contents;
+}
+
+/* Every average stays in one row, and Mean | Med | SD | +2 Count | DNF Count |
+   Sum move to one line underneath. */
+@container ss-summary (max-width: 1229px) {
+  .ssCard .ssSharedSummaryGrid {
+    grid-template-columns: minmax(132px, 1.2fr) repeat(var(--ss-metrics), minmax(0, 1fr));
   }
 
-  .ssSharedSummaryGrid .ssSharedSummaryLead,
-  .ssCard--viewRow .ssSharedSummaryLead {
-    grid-column: 1 / -1;
-    padding: 4px 6px 0;
-  }
-
-  /* Count on the left, its dates and solve numbers on the right. */
-  .ssSharedSummaryLead:has(> .ssViewCountValue) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    justify-items: start;
-    gap: 2px 12px;
-  }
-
-  .ssSharedSummaryLead > .ssViewRanges {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: end;
-    margin-top: 0;
-    padding-top: 0;
-    border-top: none;
-  }
-
-  .ssCard--viewRow .ssViewCountValue {
-    font-size: 2.1rem;
-  }
-
-  .ssSharedMetricColumn:not(.ssCompareMetricColumn) .ssSharedMetricStack {
-    height: auto;
-    align-content: start;
-  }
-
-  .ssCard--viewRow .ssSharedMetricColumn {
-    padding: 4px 0;
-  }
-
-  .ssSharedSummaryGrid--current .ssSharedMetricColumn:not(.ssSharedMetricColumn--meta) {
-    top: 0;
-  }
-
-  .ssSharedMetricColumn .ssTileMetricValue--emphasized,
-  .ssSharedMetricColumn .ssTileMetricValue.ssMetricValue--best {
-    font-size: clamp(1.05rem, 5.4vw, 1.4rem);
-  }
-
-  .ssSharedMetricColumn .ssTileMetricValueBlock--worst .ssTileMetricValue {
-    font-size: 0.92rem;
+  .ssSharedSummarySpacer:has(+ .ssSharedMetaGroup) {
+    display: none;
   }
 
   .ssSharedMetaGroup {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    row-gap: 6px;
+    padding: 6px 8px 8px;
+  }
+
+  .ssSharedMetaGroup .ssSharedMetricColumn--meta,
+  .ssSharedMetaGroup .ssSharedMetaStack {
+    display: contents;
+  }
+
+  .ssSharedMetaGroup .ssSharedMetaRow {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 0 14px;
+    border-left: 1px solid rgba(243, 244, 246, 0.16);
+  }
+
+  .ssSharedMetaGroup > :first-child .ssSharedMetaRow:first-child {
+    border-left: none;
+  }
+
+  .ssSharedSummaryGrid--current .ssTileMetricValue--emphasized,
+  .ssSharedSummaryGrid--current .ssTileMetricValue.ssMetricValue--best {
+    font-size: clamp(1.3rem, 2.9cqi, 2.08rem);
+  }
+}
+
+/* A/B needs the room sooner: each of its stats is two values wide. */
+@container ss-summary (max-width: 1329px) {
+  .ssCard--compare .ssSharedSummaryGrid {
+    grid-template-columns: minmax(156px, 1.2fr) repeat(var(--ss-metrics), minmax(0, 1fr));
+  }
+
+  .ssCard--compare .ssSharedSummaryGrid--current .ssSharedSummarySpacer {
+    display: none;
+  }
+
+  .ssCompareMetaGroup {
+    grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px 4px;
+    grid-template-columns: repeat(2, minmax(0, 270px));
+    justify-content: space-evenly;
+    gap: 8px 32px;
+    margin-top: 6px;
+    padding: 6px 0 10px;
+    border-top: 1px solid rgba(243, 244, 246, 0.12);
+  }
+
+  .ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetaColumn {
+    grid-row: auto;
+    height: auto;
+  }
+}
+
+/* Labels go above their values, so the six stay in one row. */
+@container ss-summary (max-width: 959px) {
+  .ssSharedMetaGroup {
+    flex-wrap: nowrap;
+    justify-content: space-evenly;
+    gap: 8px;
     margin-top: 4px;
     padding: 10px 0 8px;
     border-top: 1px solid rgba(243, 244, 246, 0.12);
@@ -2264,6 +2239,48 @@ button.ssCompareLeadSide:focus-visible {
     justify-self: auto;
     font-size: 1rem;
   }
+}
+
+/* The solve count runs across the top, so every average still fits in one row. */
+@container ss-summary (max-width: 799px) {
+  .ssCard .ssSharedSummaryGrid {
+    grid-template-columns: repeat(var(--ss-metrics), minmax(0, 1fr));
+  }
+
+  .ssCard .ssSharedSummaryGrid .ssSharedSummaryLead {
+    grid-column: 1 / -1;
+    padding: 6px 10px 0;
+  }
+
+  /* Count, then "of N solves", then the dates and solve numbers on the right. */
+  .ssSharedSummaryLead:has(> .ssViewCountValue) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    justify-items: start;
+    gap: 2px 10px;
+  }
+
+  .ssSharedSummaryLead > .ssViewRanges {
+    align-self: center;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .ssCard--viewRow .ssViewCountValue {
+    font-size: 2.5rem;
+  }
+
+  .ssSharedSummaryGrid--current .ssTileMetricValue--emphasized,
+  .ssSharedSummaryGrid--current .ssTileMetricValue.ssMetricValue--best {
+    font-size: clamp(1.05rem, 3.2cqi, 1.5rem);
+  }
+
+  .ssSharedMetricColumn:not(.ssCompareMetricColumn) .ssSharedMetricStack {
+    height: auto;
+    align-content: start;
+  }
 
   /* The global 35px button box would leave a wide gap between best and worst. */
   .ssSharedSummaryGrid .ssStatButton {
@@ -2276,8 +2293,21 @@ button.ssCompareLeadSide:focus-visible {
     gap: 7px;
   }
 
+  .ssCard--viewRow .ssSharedMetricColumn {
+    padding: 4px 0;
+  }
+
   /* A | B counts side by side above their stats. */
+  .ssCard--compare .ssSharedMetricColumn .ssCompareValue {
+    font-size: clamp(1.05rem, 3cqi, 1.4rem);
+  }
+
+  .ssCard--compare .ssSharedMetricColumn .ssCompareValueBlock--worst .ssCompareValue {
+    font-size: 0.86rem;
+  }
+
   .ssCard--compare .ssSharedSummaryGrid--current .ssCompareLead {
+    grid-column: 1 / -1;
     grid-row: auto;
     grid-template-rows: none;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2294,34 +2324,159 @@ button.ssCompareLeadSide:focus-visible {
   .ssCard--compare .ssCompareLeadHeader {
     display: none;
   }
+}
+
+/* From here down to phones the same layout just gets smaller: text is sized from
+   the card's width, the number of averages and the longest time shown. */
+@container ss-summary (max-width: 600px) {
+  .ssCard .ssSharedSummaryGrid {
+    --ss-value-fit: calc(150cqi / (var(--ss-metrics) * var(--ss-value-digits, 6)));
+    --ss-head-size: min(1rem, calc(28cqi / var(--ss-metrics)));
+    column-gap: min(8px, 1.2cqi);
+  }
+
+  .ssSharedSummaryGrid--current .ssTileMetricValue--emphasized,
+  .ssSharedSummaryGrid--current .ssTileMetricValue.ssMetricValue--best,
+  .ssCard--compare .ssSharedMetricColumn .ssCompareValue {
+    font-size: min(1.2rem, var(--ss-value-fit));
+  }
+
+  .ssSharedSummaryGrid--current .ssTileMetricValueBlock--worst .ssTileMetricValue,
+  .ssCard--compare .ssSharedMetricColumn .ssCompareValueBlock--worst .ssCompareValue {
+    font-size: min(0.9rem, calc(var(--ss-value-fit) * 0.88));
+  }
+
+  /* long times are already sized to fit */
+  .ssSharedSummaryGrid--current .ssTileMetricValue > span {
+    font-size: 1em;
+  }
+
+  .ssCard--viewRow .ssSharedMetricColumn .ssSharedMetricHeader {
+    gap: 0.18em;
+    font-size: var(--ss-head-size);
+  }
+
+  /* "SINGLE" and "AO 100" sit on the same line as "AO 12": an empty character as
+     tall as the big numbers sets one baseline for every heading. */
+  .ssSharedSummaryGrid--current .ssSharedMetricHeader,
+  .ssSharedSummaryGrid--current .ssSharedColumnTitle--single {
+    align-items: baseline;
+    min-height: calc(var(--ss-head-size) * 1.6);
+  }
+
+  .ssSharedSummaryGrid--current .ssSharedMetricHeader::before,
+  .ssSharedSummaryGrid--current .ssSharedColumnTitle--single::before {
+    content: "\200b";
+    width: 0;
+    margin-right: -0.18em;
+    font-size: calc(var(--ss-head-size) * 1.15);
+    line-height: 1;
+  }
+
+  .ssSharedSummaryGrid--current .ssSharedColumnTitle--single::before {
+    margin-right: 0;
+  }
+
+  .ssCard--viewRow .ssSharedMetricColumn {
+    grid-template-rows: auto 1fr;
+  }
+
+  .ssCard--viewRow .ssSharedMetricHeader .ssMetricTilePrefix {
+    font-size: 0.72em;
+    letter-spacing: 0.06em;
+  }
+
+  .ssSharedSummaryGrid--current .ssSharedColumnTitle--single {
+    font-size: min(0.72rem, calc(21cqi / var(--ss-metrics)));
+    letter-spacing: 0.06em;
+  }
+
+  .ssCard--viewRow .ssSharedMetricHeader .ssSharedMetricNumber {
+    font-size: 1.15em;
+  }
+
+  .ssCard--viewRow .ssSharedMetricHeader .ssSharedMetricNumber--wide {
+    font-size: 1em;
+  }
+}
+
+@container ss-summary (max-width: 480px) {
+  .ssCard .ssSharedSummaryGrid .ssSharedSummaryLead {
+    padding: 4px 1.5cqi 0;
+  }
+
+  .ssSharedSummaryLead:has(> .ssViewCountValue) {
+    column-gap: 2cqi;
+  }
+
+  .ssCard--viewRow .ssViewCountValue {
+    font-size: min(2.5rem, 9cqi);
+  }
+
+  .ssCard--viewRow .ssViewCountLabel {
+    font-size: min(0.9rem, 3.4cqi);
+  }
+
+  .ssCard--viewRow .ssViewMeta {
+    font-size: min(0.72rem, 2.8cqi);
+  }
+
+  .ssSharedMetaGroup {
+    gap: 1.2cqi;
+  }
+
+  .ssSharedMetaGroup .ssSharedMetaLabel {
+    font-size: min(0.64rem, 2.7cqi);
+  }
+
+  .ssSharedMetaGroup .ssSharedMetaValue {
+    font-size: min(1rem, 3.6cqi);
+  }
 
   .ssCard--compare .ssCompareMetricSide + .ssCompareMetricSide {
     margin-top: 6px;
   }
+}
 
-  .ssCard--compare .ssSharedMetricColumn .ssCompareValue {
-    font-size: clamp(1.05rem, 5.4vw, 1.4rem);
-  }
-
-  .ssCard--compare .ssSharedMetricColumn .ssCompareValueBlock--worst .ssCompareValue {
-    font-size: 0.86rem;
+/* A/B: two tables of label, A and B don't fit side by side on a phone. */
+@container ss-summary (max-width: 430px) {
+  .ssCompareMetaGroup {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ssCard--compare .ssSharedSummaryGrid--current .ssCompareMetaColumn {
-    grid-column: 1 / -1;
-    grid-row: auto;
     padding: 0 8px;
-  }
-
-  .ssCard--compare .ssSharedSummaryGrid--current .ssSharedSummarySpacer {
-    display: none;
   }
 
   /* Fixed value columns so both blocks' A and B line up. */
   .ssCompareMetaGrid {
     grid-template-columns: minmax(0, 1fr) 88px 88px;
   }
+}
 
+/* Everything view, narrow windows: the totals take only the width they need, and
+   the event list fits its chart's height instead of being cut off. */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .ssCard--timeAllEvents {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .ssCard--timeAllEvents .pieChartLegend {
+    gap: 5px;
+    max-height: 168px;
+    align-content: safe center;
+  }
+
+  .ssCard--timeAllEvents .pieChartLegendItem {
+    height: 28px;
+    min-height: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 760px) {
   /* Everything view: totals, then the counts in a row, then the event chart. */
   .ssCard--timeAllEvents {
     grid-template-columns: minmax(0, 1fr);
@@ -2351,7 +2506,9 @@ button.ssCompareLeadSide:focus-visible {
     max-height: 200px;
     align-content: safe center;
   }
+}
 
+@media (max-width: 640px) {
   /* Overview strip: the total on the left, the bests in even columns. */
   .statsTopIdentity--header {
     width: 100%;

@@ -120,7 +120,7 @@ export default function GroupPage({ setUser }) {
     <div className="Page groupPage" style={groupVars(club.color)}>
       <Link className="groupBack" to="/search">← Search</Link>
       <header className="groupHeader">
-        <GroupAvatar group={club} large />
+        <GroupAvatar group={club} size={86} />
         <div className="groupHeader__text">
           <h1>{club.name}</h1>
           <p className="groupHeader__meta">

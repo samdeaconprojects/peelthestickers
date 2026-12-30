@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import "./Profile.css";
 import PuzzleSVG from "../PuzzleSVGs/PuzzleSVG";
 import FollowListPanel from "./FollowListPanel";
+import ProfileGroups, { useProfileGroups } from "../Groups/ProfileGroups";
 import { getProfileEventScramble } from "../../utils/profileEventSolves";
 import { getRoomByHost } from "../../services/liveRoom";
 import { EVENT_KEYBINDING_LABELS } from "../../utils/keybindings";
@@ -44,7 +45,7 @@ function getFavoriteEvent(sessionStats) {
     }
   });
 
-  return best;
+  return best?.total > 0 ? best : null;
 }
 
 function getMostTimeEvent(sessionStats) {
@@ -142,6 +143,7 @@ export default function ProfileHeader({
   const [liveRoomJoinFailed, setLiveRoomJoinFailed] = useState(false);
   const [openWidget, setOpenWidget] = useState(null);
   const navigate = useNavigate();
+  const groups = useProfileGroups(UserID);
   useEffect(() => {
     setLiveRoomJoinFailed(false);
     if (!UserID || isOwn) {
@@ -194,45 +196,53 @@ export default function ProfileHeader({
   const followerCount = isOwn ? Followers.length : user?.FollowerCount ?? Followers.length;
   const followingCount = isOwn ? Friends.length : user?.FollowingCount ?? Friends.length;
 
+  // Usually the same event; otherwise the most solved one, then the most timed.
+  const mostEvents = Array.from(
+    new Set([favoriteEvent, mostTimeEvent].map((most) => getEventLabel(most?.event)).filter(Boolean))
+  ).join(" / ");
+
   const widgets = [
     {
       key: "solves",
       color: "#2EC4B6",
       title: "Total Solves",
-      value: totalSolveCountAcrossEvents,
+      value: totalSolveCountAcrossEvents.toLocaleString(),
       detail: (
         <div>
           <h4>Total Solves</h4>
-          <p>{totalSolveCountAcrossEvents}</p>
+          <p>{totalSolveCountAcrossEvents.toLocaleString()}</p>
         </div>
       ),
     },
     {
-      key: "favorite-event",
+      key: "most",
       color: "#FF9F1C",
-      title: "Most Solves",
-      sub: getEventLabel(favoriteEvent?.event),
-      value: favoriteEvent ? favoriteEvent.total : "—",
+      title: ["Most", mostEvents].filter(Boolean).join(" · "),
+      value: favoriteEvent ? favoriteEvent.total.toLocaleString() : "—",
+      sub: mostTimeEvent ? (
+        <>
+          <span className="widgetUnit">solves · </span>
+          {formatTotalDuration(mostTimeEvent.totalMs)}
+        </>
+      ) : null,
       detail: (
         <div>
           <h4>Most Solves Event</h4>
           <p>{getEventLabel(favoriteEvent?.event) || "—"}</p>
-          <p>Solves: {favoriteEvent?.total ?? "—"}</p>
-        </div>
-      ),
-    },
-    {
-      key: "most-time-event",
-      color: "#B388FF",
-      title: "Most Time",
-      sub: getEventLabel(mostTimeEvent?.event),
-      value: mostTimeEvent ? formatTotalDuration(mostTimeEvent.totalMs) : "—",
-      detail: (
-        <div>
+          <p>Solves: {favoriteEvent?.total.toLocaleString() ?? "—"}</p>
           <h4>Most Time Event</h4>
           <p>{getEventLabel(mostTimeEvent?.event) || "—"}</p>
           <p>Total time: {mostTimeEvent ? formatTotalDuration(mostTimeEvent.totalMs) : "—"}</p>
         </div>
+      ),
+    },
+    {
+      key: "groups",
+      color: "#B388FF",
+      title: "Groups",
+      value: groups.status === "ready" ? groups.clubs.length : "—",
+      detail: (
+        <ProfileGroups groups={groups} userID={UserID} isOwn={isOwn} onNavigate={() => setOpenWidget(null)} />
       ),
     },
     {
@@ -275,8 +285,8 @@ export default function ProfileHeader({
     },
   ];
 
-  // top row: solves, friends, wca — bottom row: most solved, most time, joined
-  const widgetOrder = ["solves", "friends", "wca", "favorite-event", "most-time-event", "joined"];
+  // top row: solves, followers, wca — bottom row: most solved and most time, groups, joined
+  const widgetOrder = ["solves", "friends", "wca", "most", "groups", "joined"];
   const orderedWidgets = widgetOrder.map((key) => widgets.find((w) => w.key === key)).filter(Boolean);
 
   return (
@@ -366,11 +376,11 @@ export default function ProfileHeader({
             style={{ borderColor: w.color }}
             onClick={() => setOpenWidget(openWidget === w.key ? null : w.key)}
           >
-            <div className="widgetLabel">
-              <div className="widgetTitle">{w.title}</div>
-              {w.sub ? <div className="widgetSub">{w.sub}</div> : null}
+            <div className="widgetTitle">{w.title}</div>
+            <div className="widgetLine">
+              <span className="widgetValue">{w.value}</span>
+              {w.sub ? <span className="widgetSub">{w.sub}</span> : null}
             </div>
-            <div className="widgetValue">{w.value}</div>
           </div>
         ))}
       </div>
@@ -379,7 +389,7 @@ export default function ProfileHeader({
         <>
           <div className="widgetOverlay" onClick={() => setOpenWidget(null)} />
           <div
-            className={`widgetDetail ${openWidget === "friends" ? "widgetDetail--friends" : ""}`}
+            className={`widgetDetail ${openWidget === "friends" || openWidget === "groups" ? "widgetDetail--friends" : ""}`}
           >
             {widgets.find((w) => w.key === openWidget)?.detail}
           </div>

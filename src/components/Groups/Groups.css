@@ -305,23 +305,32 @@
   font-size: 0.82rem;
 }
 
-.groupAvatar {
-  display: grid;
+/* The 86px picture from Messages (Social.css), shrunk whole so the puzzles stay
+   centred; borders are thickened to survive that. */
+.groupPicture {
   flex: 0 0 auto;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  background: var(--group-color);
-  color: var(--group-ink);
-  font-weight: 900;
+  width: calc(var(--picture-size) * 1px);
+  height: calc(var(--picture-size) * 1px);
 }
 
-.groupAvatar--large {
-  width: 72px;
-  height: 72px;
-  border-radius: 17px;
-  font-size: 1.6rem;
+.groupPicture .profilePicturePost {
+  zoom: calc(var(--picture-size) / 86);
+  box-sizing: border-box;
+  margin: 0;
+  border-width: calc(2px * 86 / var(--picture-size));
+}
+
+.groupPicture .profilePicturePost--group {
+  border: 0;
+}
+
+.groupPicture .groupAvatarCluster {
+  padding: 0;
+}
+
+.groupPicture .groupAvatarMini {
+  box-sizing: border-box;
+  border-width: calc(1px * 86 / var(--picture-size));
 }
 
 /* ---------- Group header ---------- */
@@ -760,24 +769,55 @@
 /* ---------- Profile ---------- */
 .profileGroups {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 12px 30px;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
 }
 
-.profileGroups__chip {
-  padding: 4px 12px;
-  border: 1.5px solid var(--group-color);
-  border-radius: 8px;
+.profileGroups h4 {
+  margin: 0;
+}
+
+.profileGroups__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.profileGroups__group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
   color: #fff;
-  font-size: 0.85rem;
-  font-weight: 700;
   text-decoration: none;
 }
 
-.profileGroups__chip:hover {
-  background: var(--group-color);
-  color: var(--group-ink);
+.profileGroups__group:is(:hover, :focus-visible) {
+  border-color: var(--group-color);
+}
+
+.profileGroups__name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.profileGroups__find {
+  color: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 @media (max-width: 640px) {
@@ -787,13 +827,6 @@
 
   .groupHeader__actions {
     grid-column: 1 / -1;
-  }
-
-  .groupAvatar--large {
-    width: 56px;
-    height: 56px;
-    border-radius: 14px;
-    font-size: 1.25rem;
   }
 
   .personRow {

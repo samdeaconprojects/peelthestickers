@@ -167,6 +167,8 @@
 }
 
 .playerbar-timer {
+  /* the digits are sized from this column's width, so they never spill out of it */
+  container: playerbar-timer / inline-size;
   display: flex;
   /* left-aligned so the digits start under the event name above them,
      whatever the time's length */
@@ -199,7 +201,7 @@
 
 .player-bar .playerbar-timer .Timer--playerbar {
   display: block !important;
-  font-size: 76px !important;
+  font-size: min(76px, 32cqi) !important;
   line-height: 1 !important;
   letter-spacing: 5px;
   margin: 0 !important;
@@ -217,7 +219,7 @@
 
 /* longer readouts (5x5+, anything over a minute) shrink to stay in-column */
 .player-bar .playerbar-timer .Timer--playerbar.Timer--with-minutes {
-  font-size: 58px !important;
+  font-size: min(58px, 22cqi) !important;
   letter-spacing: 2px;
 }
 
@@ -784,3 +786,93 @@
   color: #2ec4b6;
 }
 .playerbar-bt-chip--connected .playerbar-bt-chip__dot { background: #2ec4b6; }
+
+/* gaps between moves that shrink with the text, so long scrambles keep larger letters */
+.player-bar .scramble-text:not(.scramble-text--megaminx) > span:not(:last-child),
+.player-bar .scramble-text--megaminx > * > span:not(:last-child) {
+  margin-right: 0.38em !important;
+}
+
+/* The megaminx is drawn wider than the cubes and off the slot's center: pull it
+   back so the window's corner doesn't cut it. */
+.player-bar[data-event="MEGAMINX"] .playerbar-cube-shell {
+  --playerbar-mega-scale: 0.9;
+  transform: scale(var(--playerbar-mega-scale)) translate(-14px, -20px);
+}
+
+/* Narrow windows, down to 641px where the bar goes away: the side columns shrink
+   with the window (210px to 140px) instead of pushing the tags and cube off the
+   right edge. */
+@media (max-width: 876px) {
+  .player-bar {
+    --playerbar-side: clamp(140px, calc(29.8vw - 51px), 210px);
+    grid-template-columns: var(--playerbar-side) minmax(0, 1fr) var(--playerbar-side);
+    gap: 8px;
+  }
+
+  .playerbar-eventline .event-selector-textline {
+    max-width: var(--playerbar-side);
+  }
+
+  .playerbar-center {
+    --home-scramble-max-width: 100%;
+  }
+
+  .player-bar .scramble-text--megaminx {
+    margin-left: 4px;
+    margin-right: 4px;
+  }
+
+  .player-bar[data-event="MEGAMINX"] .playerbar-cube-shell {
+    --playerbar-mega-scale: 0.74;
+  }
+
+  .playerbar-timelist .pagination-buttons {
+    width: calc(100% + 52px);
+  }
+
+  .playerbar-right {
+    gap: 6px;
+    padding-right: 0;
+  }
+
+  /* The cube is drawn at a fixed size, so the drawing is scaled and the slot
+     around it narrowed to match. */
+  .playerbar-cube {
+    width: 84px;
+  }
+
+  .playerbar-cube-shell {
+    flex: 0 0 104px;
+    width: 104px;
+    transform: scale(0.8);
+  }
+}
+
+@media (max-width: 760px) {
+  .playerbar-center {
+    --home-scramble-scale: 0.72;
+  }
+
+  .playerbar-cube {
+    width: 72px;
+  }
+
+  .playerbar-cube-shell {
+    transform: scale(0.69);
+  }
+
+  .playerbar-tagstrip .tagHomeChip {
+    padding: 3px 5px;
+    gap: 3px;
+  }
+
+  /* the paging arrow reaches a little into the timer's column here */
+  .player-bar .playerbar-timer .Timer--playerbar:not(.Timer--with-minutes) {
+    font-size: 28cqi !important;
+  }
+
+  .player-bar[data-event="MEGAMINX"] .playerbar-cube-shell {
+    --playerbar-mega-scale: 0.64;
+  }
+}

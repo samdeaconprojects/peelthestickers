@@ -237,10 +237,11 @@ export function buildTutorialChapters({ primary = "Ctrl" } = {}) {
           title: "Header",
           items: [
             { name: "Name, colour, WCA ID", desc: "Set in Settings › Profile. Your profile colour tints your charts and shared averages." },
-            { name: "Total Solves / Most Solves Event / Most Time Event", desc: "Quick numbers about your solving." },
+            { name: "Total Solves / Most Solves / Most Time", desc: "Quick numbers about your solving, with the event you've done the most of." },
             { name: "Customize stats", desc: "Choose which stat cards appear on your profile." },
             { name: "View Full Stats", desc: "Open the Stats page (on someone else's profile, only if they've shared their full stats with you)." },
             { name: "Followers / Following", desc: "Opens the list. Accept or Decline follow requests, Follow back, Remove follower, Unfollow, and Share stats to let someone see your full stats page." },
+            { name: "Groups", desc: "How many groups you're in. Opens the list; click one to go to its page." },
             { name: "Follow / Follow Back / Requested / Following", desc: "On someone else's profile. Click Following to unfollow. Private accounts show Requested until they accept." },
           ],
         },

@@ -142,9 +142,30 @@ function Scramble({
   useLayoutEffect(() => {
     const el = textRef.current;
     if (!el) return undefined;
+    // Player bar: the times sit right under the scramble, so a long one (5x5
+    // and up, or any big cube in a narrow window) shrinks to end above them.
+    const column = isMusicPlayer ? el.closest(".playerbar-center") : null;
+    const times = column?.querySelector(".playerbar-timelist");
     if (!isMegaminx) {
       el.style.removeProperty("--scramble-fit");
-      return undefined;
+      if (!times) return undefined;
+      const fitHeight = () => {
+        let scale = 1;
+        for (let pass = 0; pass < 10; pass++) {
+          el.style.setProperty("--scramble-fit", String(scale));
+          const text = el.getBoundingClientRect();
+          const room = times.getBoundingClientRect().top - text.top;
+          if (text.height <= room + 1 || room <= 0 || scale <= 0.4) return;
+          // Smaller text also takes fewer lines, so step down gently.
+          scale = Math.max(0.4, scale * Math.max(0.85, Math.sqrt(room / text.height)) * 0.99);
+        }
+      };
+      fitHeight();
+      const sizes = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fitHeight) : null;
+      sizes?.observe(column);
+      sizes?.observe(times);
+      document.fonts?.ready?.then(fitHeight).catch(() => {});
+      return () => sizes?.disconnect();
     }
     // The room is the click box around the text (it shrinks to fit between
     // the arrows); the text itself sizes to its longest line.
@@ -169,8 +190,12 @@ function Scramble({
         el.style.setProperty("--scramble-fit", String(scale));
         const natural = el.scrollWidth;
         const room = roomFor(el);
-        if (natural <= room + 1 || natural <= 0) return;
-        scale = Math.max(0.4, scale * (room / natural) * 0.99);
+        const box = times ? el.getBoundingClientRect() : null;
+        const roomDown = box ? times.getBoundingClientRect().top - box.top : 0;
+        const tooTall = roomDown > 0 && box.height > roomDown + 1;
+        if ((natural <= room + 1 && !tooTall) || natural <= 0) return;
+        const ratio = Math.min(room / natural, tooTall ? roomDown / box.height : 1);
+        scale = Math.max(0.4, scale * ratio * 0.99);
       }
     };
     // full refit (room may have grown): start again from full size
@@ -199,7 +224,7 @@ function Scramble({
       inner?.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [isMegaminx, scramble, scrambleProgress, scrambleFix]);
+  }, [isMegaminx, isMusicPlayer, currentEvent, scramble, scrambleProgress, scrambleFix]);
 
   return (
     <div

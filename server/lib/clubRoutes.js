@@ -7,7 +7,7 @@
 
 const crypto = require("crypto");
 const { GetCommand, PutCommand, UpdateCommand, DeleteCommand, QueryCommand } = require("@aws-sdk/lib-dynamodb");
-const { buildViewerAccess, getFollowing, toPersonCard } = require("./visibility");
+const { buildViewerAccess, getFollowing, profileUserID, toPersonCard } = require("./visibility");
 const { createRateLimiter, rateLimitMiddleware } = require("./rateLimit");
 const { MIN_QUERY_LENGTH, normalizeQuery, searchKey } = require("./peopleSearch");
 const {
@@ -29,6 +29,10 @@ const DIR_CACHE_MS = 15000;
 const PEOPLE_LIMIT = 20;
 const CLUBS_LIMIT = 30;
 const MEMBERS_PAGE = 60;
+// A group's picture is a grid of up to 9 of its members' profile puzzles.
+const PICTURE_MEMBERS = 9;
+const PICTURE_CANDIDATES = 50;
+const PICTURE_CACHE_MS = 60000;
 const POSTS_PAGE = 20;
 const COMPS_LIMIT = 50;
 const NOTE_MAX = 2000;
@@ -128,6 +132,55 @@ function registerClubRoutes({
     memberCount: Number(item.MemberCount) || 0,
     lastActivityAt: item.LastActivityAt || null,
   });
+
+  // -------------------- Group pictures --------------------
+  const byRank = (a, b) =>
+    roleRank(b.Role) - roleRank(a.Role) || String(a.JoinedAt).localeCompare(String(b.JoinedAt));
+
+  const pictureIDs = new Map(); // clubID -> { ids, expiresAt }
+  async function pictureCandidates(id) {
+    const cached = pictureIDs.get(id);
+    if (cached && cached.expiresAt > Date.now()) return cached.ids;
+    const out = await ddb.send(
+      new QueryCommand({
+        TableName: table,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :pfx)",
+        ExpressionAttributeValues: { ":pk": clubPK(id), ":pfx": "MEMBER#" },
+        ConsistentRead: true,
+        Limit: PICTURE_CANDIDATES,
+      })
+    );
+    const ids = (out.Items || []).sort(byRank).map((m) => m.UserID);
+    if (pictureIDs.size >= 5000) pictureIDs.clear();
+    pictureIDs.set(id, { ids, expiresAt: Date.now() + PICTURE_CACHE_MS });
+    return ids;
+  }
+
+  // Outsiders only see members whose "Groups" setting lets them, as in the
+  // member list.
+  async function pictureOf(id, viewerID, isMember) {
+    const ids = await pictureCandidates(id);
+    const viewer = isMember ? null : await getCachedUserProfile(viewerID);
+    const shown = [];
+    for (let i = 0; i < ids.length && shown.length < PICTURE_MEMBERS; i += PICTURE_MEMBERS) {
+      const profiles = await Promise.all(ids.slice(i, i + PICTURE_MEMBERS).map((x) => getCachedUserProfile(x)));
+      shown.push(...profiles.filter((p) => p && (isMember || buildViewerAccess(viewerID, p, viewer).canView.groups)));
+    }
+    return shown.slice(0, PICTURE_MEMBERS).map((p) => ({
+      id: profileUserID(p),
+      color: String(p.Color || "#2EC4B6"),
+      profileEvent: String(p.ProfileEvent || "333"),
+      profileScramble: String(p.ProfileScramble || ""),
+    }));
+  }
+
+  const clubIDsOf = async (userID) => new Set((await listPrefix(`USER#${userID}`, "CLUB#")).map((m) => m.ClubID));
+
+  const withPictures = (cards, viewerID, isMember) =>
+    mapWithConcurrency(cards, 10, async (card) => ({
+      ...card,
+      memberProfiles: await pictureOf(card.id, viewerID, isMember(card)),
+    }));
 
   // -------------------- Access --------------------
   async function loadClub(req) {
@@ -244,11 +297,13 @@ function registerClubRoutes({
   // answer to a query.
   app.get("/api/search", searchLimit, route(async (req) => {
     const query = normalizeQuery(req.query?.q);
-    const [people, clubs] = await Promise.all([
+    const viewerID = req.auth.userID;
+    const [people, clubs, mine] = await Promise.all([
       query.length >= MIN_QUERY_LENGTH ? searchPeople(query, req) : [],
       searchClubs(query),
+      clubIDsOf(viewerID),
     ]);
-    return { query, people, clubs };
+    return { query, people, clubs: await withPictures(clubs, viewerID, (club) => mine.has(club.id)) };
   }));
 
   // -------------------- Lists of groups --------------------
@@ -262,21 +317,23 @@ function registerClubRoutes({
       .sort((a, b) => String(b.lastActivityAt || "").localeCompare(String(a.lastActivityAt || "")));
   }
 
-  app.get("/api/clubs", route(async (req) => ({ clubs: await clubsOf(req.auth.userID) })));
+  const ownClubs = async (userID) => withPictures(await clubsOf(userID), userID, () => true);
+
+  app.get("/api/clubs", route(async (req) => ({ clubs: await ownClubs(req.auth.userID) })));
 
   // The groups shown on someone's profile. Private ones appear only to people
   // who are in them too.
   app.get("/api/clubs/of/:memberID", route(async (req) => {
     const ownerID = String(req.params.memberID || "").trim();
     const viewerID = req.auth.userID;
-    if (ownerID === viewerID) return { clubs: await clubsOf(ownerID) };
+    if (ownerID === viewerID) return { clubs: await ownClubs(ownerID) };
     const [owner, viewer] = await Promise.all([getCachedUserProfile(ownerID), getCachedUserProfile(viewerID)]);
     if (!owner || !buildViewerAccess(viewerID, owner, viewer).canView.groups) return { clubs: [], hidden: true };
-    const mine = new Set((await listPrefix(`USER#${viewerID}`, "CLUB#")).map((m) => m.ClubID));
+    const mine = await clubIDsOf(viewerID);
     const clubs = (await clubsOf(ownerID))
       .filter((club) => club.visibility === "public" || mine.has(club.id))
       .map(({ role, ...club }) => club);
-    return { clubs };
+    return { clubs: await withPictures(clubs, viewerID, (club) => mine.has(club.id)) };
   }));
 
   // -------------------- Create, read, edit, delete --------------------
@@ -293,10 +350,11 @@ function registerClubRoutes({
     }
   }
 
-  function viewOf({ club, role, viewerID }) {
+  async function viewOf({ club, role, viewerID }) {
     return {
       club: {
         ...toCard(club),
+        memberProfiles: await pictureOf(club.ClubID, viewerID, !!role),
         compCreators: club.CompCreators === "members" ? "members" : "admins",
         createdAt: club.CreatedAt,
         // Admins hand out invites, so only they see the code.
@@ -328,7 +386,10 @@ function registerClubRoutes({
     const ctx = await loadClub(req);
     if (canReadClub(ctx.club, ctx.role) || req.auth.isAdmin) return viewOf(ctx);
     if (sameSecret(req.query?.invite, ctx.club.InviteCode)) {
-      return { club: toCard(ctx.club), viewer: { userID: ctx.viewerID, role: null, invited: true } };
+      return {
+        club: { ...toCard(ctx.club), memberProfiles: await pictureOf(ctx.id, ctx.viewerID, false) },
+        viewer: { userID: ctx.viewerID, role: null, invited: true },
+      };
     }
     throw notFound();
   }));
@@ -391,6 +452,7 @@ function registerClubRoutes({
 
   // -------------------- Joining, leaving, members --------------------
   async function changeMemberCount(id, by) {
+    pictureIDs.delete(id);
     try {
       const out = await ddb.send(
         new UpdateCommand({
@@ -464,9 +526,7 @@ function registerClubRoutes({
   app.get("/api/clubs/:clubID/members", route(async (req) => {
     const { id, role, viewerID } = await requireRead(req);
     const offset = Math.max(0, Math.floor(Number(req.query?.offset)) || 0);
-    const members = (await listPrefix(clubPK(id), "MEMBER#")).sort(
-      (a, b) => roleRank(b.Role) - roleRank(a.Role) || String(a.JoinedAt).localeCompare(String(b.JoinedAt))
-    );
+    const members = (await listPrefix(clubPK(id), "MEMBER#")).sort(byRank);
     const page = members.slice(offset, offset + MEMBERS_PAGE);
     const cards = await personCards(page.map((m) => m.UserID), viewerID);
     let shown = page.filter((m) => cards[m.UserID]);
@@ -515,6 +575,7 @@ function registerClubRoutes({
     try {
       await setRole(memberID, nextRole);
       if (nextRole === "OWNER") await setRole(viewerID, "ADMIN");
+      pictureIDs.delete(id);
     } catch (e) {
       if (isConditionFailed(e)) throw new HttpError(404, "They're not in this group");
       throw e;

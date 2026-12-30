@@ -3,7 +3,7 @@
 /* eslint-disable testing-library/no-node-access, testing-library/no-container */
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
-import StatsSummary, { StatsSummaryCompare } from "./StatsSummary";
+import StatsSummary, { StatsSummaryCompare, StatsSummaryOverviewMini } from "./StatsSummary";
 
 const makeSolves = (count, base) =>
   Array.from({ length: count }, (_, i) => ({
@@ -92,4 +92,54 @@ test("the solves label names the scope's whole count, only when the window is pa
   expect(part.querySelector(".ssViewCountValue").textContent).toBe("100");
   expect(part.querySelector(".ssViewCountLabel").textContent).toBe("of 58,880 solves");
   expect(row(100).querySelector(".ssViewCountLabel").textContent).toBe("solves");
+});
+
+test("a day-bucket range leaves out the stats buckets don't store instead of showing dashes", () => {
+  const bucketSummary = {
+    SolveCountTotal: 449,
+    SolveCountIncluded: 436,
+    MeanMs: 80380,
+    SumFinalTimeMs: 35045680,
+    BestSingleMs: 32490,
+    WorstSingleMs: 351320,
+    BestAo12Ms: 49430,
+    WorstAo12Ms: 186010,
+    BestAo25Ms: 52560,
+  };
+  const { container } = render(
+    <StatsSummary
+      hideOverall
+      summaryLayout="row"
+      mode="session"
+      viewMode="standard"
+      solves={[]}
+      bucketSummary={bucketSummary}
+      bucketItems={[{ BucketDay: "2026-11-26" }, { BucketDay: "2026-12-29" }]}
+      onStatSelect={jest.fn()}
+    />
+  );
+  const column = (name) =>
+    Array.from(container.querySelectorAll(".ssSharedMetricColumn--ao")).find(
+      (el) => el.querySelector(".ssSharedMetricHeader").textContent === name
+    );
+  const worst = (name) => column(name).querySelector(".ssTileMetricValueBlock--worst");
+  expect(worst("AO12").textContent).toBe("3:06.01");
+  expect(column("AO25").textContent).toContain("52.56");
+  // Blank, but still there so the bests line up; and nothing to click.
+  expect(worst("AO25").textContent).toBe("\u00a0");
+  expect(worst("AO25").querySelector("button")).toBeNull();
+
+  const labels = Array.from(container.querySelectorAll(".ssSharedMetaLabel")).map((el) => el.textContent);
+  expect(labels).toEqual(["Mean", "SD", "+2 Count", "DNF Count", "Sum"]);
+});
+
+test("the overview strip leaves out averages longer than the scope", () => {
+  const labels = (count) =>
+    Array.from(
+      render(<StatsSummaryOverviewMini overallStats={{ SolveCountTotal: count }} />).container.querySelectorAll(
+        ".ssOverviewMiniLabel"
+      )
+    ).map((el) => el.textContent);
+  expect(labels(449)).toEqual(["Overview", "Mean", "Single", "AO5", "AO12", "AO25", "AO50", "AO100"]);
+  expect(labels(1000)).toContain("AO1000");
 });

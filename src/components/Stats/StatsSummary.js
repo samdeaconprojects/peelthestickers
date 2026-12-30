@@ -95,6 +95,13 @@ function formatStatTime(msOrDnf, { average = true } = {}) {
   return formatTime(msOrDnf, average);
 }
 
+// Worst times aren't always known (day buckets only store them up to Ao12). An
+// unknown one is left blank, but keeps its line so the bests stay lined up.
+function formatWorstTime(msOrDnf, options) {
+  const text = formatStatTime(msOrDnf, options);
+  return text === "—" ? "\u00a0" : text;
+}
+
 function formatPlus2Time(ms) {
   if (ms == null || !isFinite(ms)) return "—";
   return `+${formatTime(ms, false)}`;
@@ -974,6 +981,18 @@ function getVisibleSharedMetricColumns(metricValues, solveCountTotal) {
   });
 }
 
+// How many averages there are, for the narrower layouts in StatsSummary.css: one
+// row of all of them, or two even rows on phones.
+// Lets the CSS size the averages row so its longest time fits its column at any
+// width. Dots and colons are half as wide as digits.
+function getMetricFitVars(metricCount, values = []) {
+  const digits = values.reduce((widest, value) => {
+    const text = formatStatTime(value);
+    return Math.max(widest, text.length - (text.match(/[.:]/g) || []).length / 2);
+  }, 4.5);
+  return { "--ss-metrics": Math.max(1, Number(metricCount) || 0), "--ss-value-digits": digits };
+}
+
 function getSharedSummaryGridTemplate(metricCount, variant = "current") {
   const safeMetricCount = Math.max(1, Number(metricCount) || 0);
   return [
@@ -1048,6 +1067,7 @@ function SharedMetricColumn({
           emphasizeValue={false}
           showLabel={false}
           onClick={() => selectValue("worst", worst)}
+          disabled={worst == null}
         />
       </div>
     </div>
@@ -1083,10 +1103,12 @@ function buildPlus2Row(count, best, { scope, summarySource = "primary", onStatSe
   };
 }
 
-function SharedMetaColumn({ rows = [] }) {
+// `lines` is how many lines the column is laid out for, so a column with fewer
+// rows still lines up with the one beside it.
+function SharedMetaColumn({ rows = [], lines = rows.length }) {
   return (
     <div className="ssSharedMetricColumn ssSharedMetricColumn--meta">
-      <div className="ssSharedMetaStack">
+      <div className="ssSharedMetaStack" style={{ gridTemplateRows: `repeat(${lines}, 1fr)` }}>
         {rows.map((row) => (
           <div key={row.label} className="ssSharedMetaRow">
             <span className="ssSharedMetaLabel">{row.label}</span>
@@ -1138,12 +1160,17 @@ function SharedSummaryGrid({
   const metaValueFontScale = hiddenMetricCount >= 3 ? 1.08 : hiddenMetricCount >= 2 ? 1.05 : hiddenMetricCount >= 1 ? 1.02 : 1;
   const metaLabelFontScale = hiddenMetricCount >= 3 ? 1.05 : hiddenMetricCount >= 2 ? 1.03 : hiddenMetricCount >= 1 ? 1.01 : 1;
   const resolvedShowMetricHeaders = showMetricHeaders ?? (variant !== "overall");
+  const metaLines = variant === "current" ? Math.max(metaRows.length, extraRows.length) : undefined;
 
   return (
     <div
       className={`ssSharedSummaryGrid ssSharedSummaryGrid--${variant}`}
       style={{
         "--ss-shared-grid-columns": gridTemplateColumns,
+        ...getMetricFitVars(
+          visibleMetricColumns.length,
+          visibleMetricColumns.flatMap(({ key }) => [metricValues?.[key]?.best, metricValues?.[key]?.worst])
+        ),
         "--ss-shared-meta-value-scale": metaValueFontScale,
         "--ss-shared-meta-label-scale": metaLabelFontScale,
       }}
@@ -1171,8 +1198,8 @@ function SharedSummaryGrid({
       {/* display: contents when wide (two grid columns, as before); on a narrow
           screen it becomes one line of every meta stat under the metrics */}
       <div className="ssSharedMetaGroup">
-        <SharedMetaColumn rows={metaRows} />
-        <SharedMetaColumn rows={extraRows} />
+        <SharedMetaColumn rows={metaRows} lines={metaLines} />
+        <SharedMetaColumn rows={extraRows} lines={metaLines} />
       </div>
     </div>
   );
@@ -1225,7 +1252,9 @@ function SummaryTileValue({
       {showLabel ? <div className={`ssTileMetricValueLabel ${className}`}>{label}</div> : null}
       <StatValueButton onClick={onClick} disabled={disabled}>
         <div className={`ssTileMetricValue ${className} ${emphasizeValue ? "ssTileMetricValue--emphasized" : ""}`}>
-          <span className={lengthClass || undefined}>{formatStatTime(value, { average })}</span>
+          <span className={lengthClass || undefined}>
+            {isWorst ? formatWorstTime(value, { average }) : formatStatTime(value, { average })}
+          </span>
         </div>
       </StatValueButton>
     </div>
@@ -2195,9 +2224,10 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
                         ? { color: currentMeanColor }
                         : undefined,
                   },
-                  {
+                  // Day buckets don't store a median.
+                  view?.median != null && {
                     label: "Med",
-                    value: formatStatTime(view?.median),
+                    value: formatStatTime(view.median),
                     tone: "ssMetricValue--current",
                     style: summaryTones
                       ? { color: summaryTones.median }
@@ -2206,7 +2236,7 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
                         : undefined,
                   },
                   { label: "SD", value: formatStatTime(view?.stdDev), tone: "ssMetricValue--strict" },
-                ]}
+                ].filter(Boolean)}
                 extraRows={[
                   buildPlus2Row(view?.plus2Count, view?.plus2Best, { scope: "current", summarySource, onStatSelect }),
                   { label: "DNF Count", value: formatCount(view?.dnfCount), tone: "ssMetricValue--worst" },
@@ -2259,21 +2289,21 @@ function CompareMetricValue({ value, color, average, dim, worst = false, onClick
         dim ? "is-behind" : ""
       }`}
     >
-      <StatValueButton onClick={onClick}>
+      <StatValueButton onClick={onClick} disabled={worst && value == null}>
         <div className="ssTileMetricValue ssCompareValue" style={{ color }}>
-          <span>{formatStatTime(value, { average })}</span>
+          <span>{worst ? formatWorstTime(value, { average }) : formatStatTime(value, { average })}</span>
         </div>
       </StatValueButton>
     </div>
   );
 }
 
-function CompareMetaColumn({ rows }) {
+function CompareMetaColumn({ rows, lines = 3 }) {
   return (
     <div className="ssSharedMetricColumn ssSharedMetricColumn--meta ssCompareMetaColumn">
       {/* One grid for the whole column (label | A | B) so A's and B's values
           line up from row to row. */}
-      <div className="ssCompareMetaGrid">
+      <div className="ssCompareMetaGrid" style={{ gridTemplateRows: `repeat(${lines}, 1fr)` }}>
         {rows.map((row) => (
           <React.Fragment key={row.label}>
             <span className="ssSharedMetaLabel">{row.label}</span>
@@ -2409,7 +2439,18 @@ export const StatsSummaryCompare = React.memo(function StatsSummaryCompare({
       <div className="ssViewBody">
         <div
           className="ssSharedSummaryGrid ssSharedSummaryGrid--current"
-          style={{ "--ss-shared-grid-columns": gridTemplateColumns }}
+          style={{
+            "--ss-shared-grid-columns": gridTemplateColumns,
+            ...getMetricFitVars(
+              visibleColumns.length,
+              visibleColumns.flatMap(({ key }) =>
+                [viewA, viewB].flatMap((view) => [
+                  getCompareMetricValue(view, key),
+                  getCompareMetricValue(view, key, "worst"),
+                ])
+              )
+            ),
+          }}
         >
           <div className="ssSharedSummaryLead ssCompareLead">
             {/* Fills the header row, so A sits beside A's values and B beside B's. */}
@@ -2495,20 +2536,22 @@ export const StatsSummaryCompare = React.memo(function StatsSummaryCompare({
             );
           })}
           <div className="ssSharedSummarySpacer" aria-hidden="true" />
-          <CompareMetaColumn
-            rows={[
-              timeRow("Mean", viewA?.mean, viewB?.mean),
-              timeRow("Med", viewA?.median, viewB?.median),
-              plainRow("SD", formatStatTime(viewA?.stdDev), formatStatTime(viewB?.stdDev)),
-            ]}
-          />
-          <CompareMetaColumn
-            rows={[
-              plainRow("+2 Count", formatCount(viewA?.plus2Count), formatCount(viewB?.plus2Count)),
-              plainRow("DNF Count", formatCount(viewA?.dnfCount), formatCount(viewB?.dnfCount)),
-              plainRow("Sum", formatDurationMs(viewA?.sum), formatDurationMs(viewB?.sum)),
-            ]}
-          />
+          <div className="ssCompareMetaGroup">
+            <CompareMetaColumn
+              rows={[
+                timeRow("Mean", viewA?.mean, viewB?.mean),
+                (viewA?.median != null || viewB?.median != null) && timeRow("Med", viewA?.median, viewB?.median),
+                plainRow("SD", formatStatTime(viewA?.stdDev), formatStatTime(viewB?.stdDev)),
+              ].filter(Boolean)}
+            />
+            <CompareMetaColumn
+              rows={[
+                plainRow("+2 Count", formatCount(viewA?.plus2Count), formatCount(viewB?.plus2Count)),
+                plainRow("DNF Count", formatCount(viewA?.dnfCount), formatCount(viewB?.dnfCount)),
+                plainRow("Sum", formatDurationMs(viewA?.sum), formatDurationMs(viewB?.sum)),
+              ]}
+            />
+          </div>
         </div>
       </div>
     </section>
@@ -2755,7 +2798,10 @@ export const StatsSummaryOverviewMini = React.memo(function StatsSummaryOverview
         <span className="ssOverviewMiniLabel">Mean</span>
         <span className="ssOverviewMiniValue">{formatStatTime(overall.mean)}</span>
       </span>
-      {OVERVIEW_MINI_METRICS.map((metric) => (
+      {OVERVIEW_MINI_METRICS.filter(
+        // Leaves out averages the scope is too short for; all show until the count loads.
+        (metric) => !overall.solveCountTotal || hasEnoughSolvesForMetric(metric.key, overall.solveCountTotal)
+      ).map((metric) => (
         <span key={metric.key} className="ssOverviewMiniCell">
           <span className="ssOverviewMiniLabel">{metric.label}</span>
           <span className="ssOverviewMiniValue">

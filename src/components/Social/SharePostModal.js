@@ -208,7 +208,7 @@ function SharePostModal({
               options={availableGroups.map((group) => ({
                 id: group.id,
                 name: group.name,
-                avatar: <GroupAvatar group={group} />,
+                avatar: <GroupAvatar group={group} size={40} />,
                 meta: `${group.visibility === "public" ? "Public" : "Private"} · ${plural(
                   group.memberCount || 1,
                   "member"

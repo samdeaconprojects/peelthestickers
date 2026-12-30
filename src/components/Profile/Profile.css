@@ -7,7 +7,6 @@
 
 .profilePage .tabContainer {
     display: flex;
-    margin-top: -24px;
 }
 
 .profilePage .tabButton {
@@ -695,9 +694,7 @@
     border-radius: 12px;
     width: 90px;
     height: 90px;
-    margin: 35px;
-    margin-right: 20px;
-    margin-left: 0px;
+    margin: 11px 20px 11px 0;
 }
 
 .profileCube {
@@ -1246,7 +1243,7 @@
     gap: 14px;
     flex-wrap: wrap;
     min-height: 0;
-    margin: -12px 5px 4px;
+    margin: 12px 5px 4px;
 }
 
 .profileAndName {
@@ -1674,6 +1671,7 @@
 .widgetBar {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
     gap: 6px;
     margin: 0;
     flex: 0 1 560px;
@@ -1682,53 +1680,95 @@
     margin-left: auto;
   }
   
+  /* Every widget reads the same way: a label, then its number with any detail
+     beside it. */
   .widget {
-    background-color: rgba(100, 100, 100, 0.1);
-    border: 2px solid #8A8F98;
-    padding: 5px 10px;
-    border-radius: 9px;
-    cursor: pointer;
-    min-height: 30px;
-    min-width: 0;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .widgetLabel {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    justify-content: center;
+    gap: 3px;
     min-width: 0;
+    box-sizing: border-box;
+    padding: 7px 12px;
+    border: 1.5px solid #8A8F98;
+    border-radius: 9px;
+    background-color: rgba(100, 100, 100, 0.1);
+    cursor: pointer;
+  }
+
+  .widgetTitle {
+    overflow: hidden;
+    color: #aaa;
+    font-size: 0.68rem;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .widgetLine {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .widgetValue {
+    flex: 0 0 auto;
+    font-size: 0.95rem;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
   }
 
   .widgetSub {
-    font-size: 0.68rem;
-    font-weight: bold;
-    color: #ddd;
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  
-  .widgetTitle {
-    font-size: 0.68rem;
-    color: #aaa;
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  
-  .widgetValue {
-    font-size: 0.86rem;
-    font-weight: bold;
-    line-height: 1.15;
-    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     min-width: 0;
+    color: #bbb;
+    font-size: 0.68rem;
+    text-overflow: ellipsis;
   }
-  
+
+  /* Sized by the widget's own width: its columns don't follow the window's. */
+  @container (max-width: 153px) {
+    .widgetUnit {
+      display: none;
+    }
+  }
+
+  @container (max-width: 125px) {
+    .widgetTitle {
+      font-size: 0.62rem;
+    }
+
+    .widgetLine {
+      gap: 4px;
+    }
+
+    .widgetValue {
+      font-size: 0.8rem;
+    }
+
+    .widgetSub {
+      font-size: 0.6rem;
+    }
+  }
+
+  @container (max-width: 86px) {
+    .widgetLine {
+      gap: 3px;
+    }
+
+    .widgetValue {
+      font-size: 0.72rem;
+    }
+
+    .widgetSub {
+      font-size: 0.54rem;
+    }
+  }
+
   .widgetOverlay {
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -1972,11 +2012,6 @@
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   }
 
-  .widgetBar {
-    flex: 1 1 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .postAverageSnapshotGrid--5,
   .postAverageSnapshotGrid--12 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1987,41 +2022,57 @@
   }
 }
 
-/* Phones: keep picture + name on the left and the stat widgets on the right
-   in one row. Widgets are 3 columns of two-line boxes (title + sub on top,
-   value below) so the header stays short. Narrower screens stack the name
-   under the picture to keep room for the 3 columns. */
+/* Widgets sit beside the name when there's room, otherwise they fill the row
+   below it. */
+@media (max-width: 1100px) {
+  .profileHeader {
+    margin-bottom: 8px;
+  }
+
+  .widgetBar {
+    flex: 1 1 390px;
+  }
+}
+
+/* Phones: the picture, name and handle take their own row, and the six stat
+   widgets fill the full width underneath so big counts ("58,560", "149h 12m")
+   and long names both fit without cutting off. */
 @media (max-width: 640px) {
   .profileHeader {
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 12px;
-    margin: -8px 2px 4px;
+    flex-flow: column nowrap;
+    align-items: stretch;
+    gap: 10px;
+    margin: 4px 2px 8px;
   }
 
   .profileAndName {
-    flex: 0 1 auto;
+    gap: 12px;
     min-width: 0;
   }
 
   .profilePicture {
-    zoom: 0.68;
-    margin: 10px 14px 10px 0;
+    zoom: 0.62;
+    margin: 0;
     flex: 0 0 auto;
   }
 
   .profileNameAndUsername {
+    flex: 1 1 auto;
+    gap: 2px;
     min-width: 0;
   }
 
   .profileIdentityRow {
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     min-width: 0;
   }
 
   .profileName {
     font-size: 17pt;
+    line-height: 1.15;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -2034,151 +2085,34 @@
   }
 
   .profileEditStatsButton {
-    width: 22px;
-    height: 22px;
+    top: 0;
+    width: 28px;
+    height: 28px;
     flex: 0 0 auto;
   }
 
   .widgetBar {
-    flex: 1 1 auto;
-    max-width: 380px;
-    min-width: 0;
-    grid-template-columns: repeat(3, auto);
+    flex: 0 0 auto;
+    width: 100%;
     gap: 5px;
   }
 
   .widget {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 0;
-    padding: 3px 7px;
-    min-height: 0;
-    border-width: 1.5px;
+    gap: 1px;
+    padding: 4px 7px;
     border-radius: 7px;
-  }
-
-  .widgetLabel {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 4px;
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  .widgetTitle,
-  .widgetSub {
-    font-size: 0.56rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .widgetTitle {
-    flex: 0 0 auto;
-  }
-
-  .widgetSub {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-
-  .widgetValue {
-    font-size: 0.74rem;
-    max-width: 100%;
   }
 }
 
-/* Phones: the picture, name and handle take their own row, and the six stat
-   widgets fill the full width underneath so big counts ("58,560", "149h 12m")
-   and long names both fit without cutting off. */
-@media (max-width: 575px) {
-  .profileHeader {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin: 4px 2px 8px;
-  }
-
-  .profileAndName {
-    gap: 12px;
-  }
-
-  .profilePicture {
-    zoom: 0.62;
-    margin: 0;
-  }
-
-  .profileNameAndUsername {
-    flex: 1 1 auto;
-    gap: 2px;
-  }
-
-  .profileIdentityRow {
-    flex-wrap: wrap;
-    gap: 6px 10px;
-  }
-
-  .profileName {
-    max-width: 100%;
-    line-height: 1.15;
-  }
-
-  .profileEditStatsButton {
-    top: 0;
-    width: 28px;
-    height: 28px;
-  }
-
-  .widgetBar {
-    width: 100%;
-    max-width: none;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  /* Value and sub share the second line ("8  22 following"). */
+@media (max-width: 350px) {
   .widget {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "title title"
-      "value sub";
-    column-gap: 5px;
-    row-gap: 1px;
-    align-items: baseline;
-    padding: 5px 7px;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-
-  .widgetLabel {
-    display: contents;
-  }
-
-  .widgetTitle {
-    grid-area: title;
-    font-size: 0.64rem;
-  }
-
-  .widgetSub {
-    grid-area: sub;
-    font-size: 0.62rem;
-    white-space: nowrap;
-  }
-
-  .widgetValue {
-    grid-area: value;
-    font-size: 0.82rem;
-    white-space: nowrap;
+    padding: 4px 5px;
   }
 }
 
 /* The scrolling panels fill whatever is left under the header instead of
    guessing its height, so nothing is cut off above the bottom edge. */
 @media (max-width: 640px) {
-  .profilePage .tabContainer {
-    margin-top: 0;
-  }
-
   .profilePage .profileContent {
     display: flex;
     flex-direction: column;

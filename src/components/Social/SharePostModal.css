@@ -231,13 +231,6 @@
   height: 40px;
 }
 
-.sharePostAvatar .groupAvatar {
-  width: 100%;
-  height: 100%;
-  border-radius: 9px;
-  font-size: 0.9rem;
-}
-
 /* The 86px picture from Messages, shrunk whole so the puzzle stays centred;
    its borders are thickened to survive that. */
 .sharePostAvatar .profilePicturePost {

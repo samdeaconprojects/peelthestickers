@@ -2,14 +2,20 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import NameTag from "../Profile/NameTag";
+import ConversationAvatar, { MAX_AVATAR_MEMBERS } from "../Social/ConversationAvatar";
 import { followUser, unfollowUser } from "../../services/follow";
-import { groupVars, initialsOf, plural } from "./groupUtils";
+import { groupVars, plural } from "./groupUtils";
 
-export function GroupAvatar({ group, large = false }) {
+// The same picture a group chat has in Messages: its members' puzzles. Members
+// this viewer can't see are solved cubes in the group's color.
+export function GroupAvatar({ group, size = 56 }) {
+  const known = group.memberProfiles || [];
+  const count = Math.min(MAX_AVATAR_MEMBERS, Math.max(known.length, Number(group.memberCount) || 1));
+  const members = Array.from({ length: count }, (_, i) => known[i] || { id: "hidden", color: group.color });
   return (
-    <span className={`groupAvatar${large ? " groupAvatar--large" : ""}`} style={groupVars(group.color)} aria-hidden="true">
-      {initialsOf(group.name)}
-    </span>
+    <div className="groupPicture" style={{ "--picture-size": size }} aria-hidden="true">
+      <ConversationAvatar conversation={{ type: "GROUP", memberProfiles: members }} />
+    </div>
   );
 }
 
