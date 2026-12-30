@@ -8,6 +8,11 @@ function isAppleMobile(nav) {
   return nav?.platform === "MacIntel" && Number(nav?.maxTouchPoints) > 1;
 }
 
+/** The user closed the browser's device list: a choice, not a failure. */
+export function isPickerCancelled(err) {
+  return err?.name === "NotFoundError" && /cancel/i.test(err?.message || "");
+}
+
 /** Why this browser can't connect over Bluetooth, or "" when it can. */
 export function bluetoothUnavailableReason(nav = typeof navigator === "undefined" ? null : navigator) {
   if (nav?.bluetooth?.requestDevice) return "";

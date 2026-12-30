@@ -42,6 +42,13 @@ import {
 } from "../../utils/keybindings";
 import AccountEmailSettings from "../Account/AccountEmailSettings";
 import CubeColorSettings from "./CubeColorSettings";
+import StackmatInputSettings from "./StackmatInputSettings";
+import {
+  GAN_TIMER_INPUT,
+  QIYI_TIMER_INPUT,
+  STACKMAT_INPUT,
+  getTimerDevice,
+} from "../../smart/timerDevices";
 import TutorialGuide from "./TutorialGuide";
 import { PROFILE_EVENT_OPTIONS } from "../Onboarding/OnboardingModal";
 import settingsIcon from "../../assets/SettingsOrange.svg";
@@ -242,7 +249,7 @@ const DEFAULT_TAG_CONFIG = {
     },
     TimerInput: {
       label: "Timer Input",
-      options: ["Keyboard", "Type", "Stackmat", "GAN Timer", "Smart Cube"],
+      options: ["Keyboard", "Type", "Stackmat Timer", "GAN Timer", "QiYi Timer", "Smart Cube"],
     },
     SolveSource: {
       label: "Solve Source",
@@ -326,6 +333,13 @@ const SETTINGS_SECTIONS = [
 // Mirrors server/lib/visibility.js PRIVACY_SECTIONS; the server re-validates.
 const PRIVACY_ROWS = [
   {
+    key: "search",
+    label: "Find me in search",
+    hint: "Who sees you in search results. Someone who already knows your exact username can still open your profile card.",
+    defaultAudience: "public",
+    privateLabel: "No one",
+  },
+  {
     key: "profileStats",
     label: "Profile stats",
     hint: "The stat cards you chose for your profile page.",
@@ -351,6 +365,27 @@ const PRIVACY_ROWS = [
     hint: "Seeing and joining your live room.",
     defaultAudience: "followers",
   },
+  {
+    key: "messages",
+    label: "Message me",
+    hint: "Who can start a chat with you or add you to a group chat. Chats you already have keep working.",
+    defaultAudience: "public",
+    privateLabel: "No one",
+  },
+  {
+    key: "comments",
+    label: "Comment on my posts",
+    hint: "They also need to be able to see the post.",
+    defaultAudience: "public",
+  },
+  {
+    key: "groups",
+    label: "My groups",
+    hint: "The public groups you're in. Private groups only ever show to people in them. What you post in a public group is visible to everyone.",
+    defaultAudience: "followers",
+  },
+  { key: "wcaID", label: "WCA ID", hint: "On your profile, and finding you by it in search.", defaultAudience: "public" },
+  { key: "cubes", label: "Cube collection", hint: "The cubes you list on your profile.", defaultAudience: "public" },
 ];
 
 const PRIVACY_VERSION = 2;
@@ -589,7 +624,7 @@ function normalizeTagConfig(input) {
         label: fixed?.TimerInput?.label || "Timer Input",
         options: Array.isArray(fixed?.TimerInput?.options)
           ? fixed.TimerInput.options
-          : ["Keyboard", "Type", "Stackmat", "GAN Timer", "Smart Cube"],
+          : ["Keyboard", "Type", "Stackmat Timer", "GAN Timer", "QiYi Timer", "Smart Cube"],
       },
       SolveSource: {
         label: fixed?.SolveSource?.label || "Solve Source",
@@ -1062,7 +1097,7 @@ function Settings({
     }
   };
 
-  const isGanTimer = settings.timerInput === "GAN Bluetooth";
+  const isTimerDevice = !!getTimerDevice(settings.timerInput);
   const isSmartCube = settings.timerInput === "GAN Cube";
   const isGanCube = isSmartCube;
   const scrambleMode = normalizeScrambleModeForUi(settings.scrambleMode);
@@ -1746,15 +1781,18 @@ function Settings({
               >
                 <option value="Keyboard">Keyboard</option>
                 <option value="Type">Type</option>
-                <option value="Stackmat">Stackmat</option>
-                <option value="GAN Bluetooth">GAN Timer</option>
+                <option value={STACKMAT_INPUT}>Stackmat</option>
+                <option value={GAN_TIMER_INPUT}>GAN Timer</option>
+                <option value={QIYI_TIMER_INPUT}>QiYi Timer</option>
                 <option value="GAN Cube">Smart Cube</option>
               </SettingsChoice>
             </div>
 
+            {settings.timerInput === STACKMAT_INPUT ? <StackmatInputSettings Choice={SettingsChoice} /> : null}
+
             {isSmartCube ? (
               <div className="settingsHintText">
-                GAN and MoYu cubes connect from the same button on the timer: pick
+                GAN, MoYu and QiYi cubes connect from the same button on the timer: pick
                 your cube in the browser's Bluetooth list and the right connection is
                 used. If a MoYu cube is found but won't sync, allow the browser's
                 Bluetooth "device advertisements" permission (Chrome) or pair the cube
@@ -1914,7 +1952,7 @@ function Settings({
                 type="checkbox"
                 checked={!!settings.inspectionEnabled}
                 onChange={(e) => updateSettings({ inspectionEnabled: e.target.checked })}
-                disabled={isGanTimer || isGanCube}
+                disabled={isTimerDevice || isGanCube}
               />
             </div>
 
@@ -1924,7 +1962,7 @@ function Settings({
                 type="checkbox"
                 checked={!!settings.inspectionBeeps}
                 onChange={(e) => updateSettings({ inspectionBeeps: e.target.checked })}
-                disabled={!settings.inspectionEnabled || isGanTimer || isGanCube}
+                disabled={!settings.inspectionEnabled || isTimerDevice || isGanCube}
               />
             </div>
 
@@ -1934,7 +1972,7 @@ function Settings({
                 type="checkbox"
                 checked={!!settings.inspectionFullscreen}
                 onChange={(e) => updateSettings({ inspectionFullscreen: e.target.checked })}
-                disabled={!settings.inspectionEnabled || isGanTimer || isGanCube}
+                disabled={!settings.inspectionEnabled || isTimerDevice || isGanCube}
               />
             </div>
 
@@ -1945,7 +1983,7 @@ function Settings({
                 onChange={(e) =>
                   updateSettings({ inspectionCountDirection: e.target.value })
                 }
-                disabled={!settings.inspectionEnabled || isGanTimer || isGanCube}
+                disabled={!settings.inspectionEnabled || isTimerDevice || isGanCube}
               >
                 <option value="down">Countdown (15 → 0)</option>
                 <option value="up">Count up (0 → 15)</option>
@@ -2090,6 +2128,22 @@ function Settings({
               >
                 <option value="row">Row view</option>
               </SettingsChoice>
+            </div>
+
+            <div className="setting-item">
+              <label>Show Averages On Small Screens</label>
+              <input
+                type="checkbox"
+                checked={settings.homeAveragesOnSmallScreens === true}
+                onChange={(e) =>
+                  updateSettings({ homeAveragesOnSmallScreens: e.target.checked })
+                }
+              />
+            </div>
+
+            <div className="settingsHintText settingsHintText--tight">
+              Phones leave the averages table off the home page to keep it simple. Larger screens
+              always show it.
             </div>
 
             <div className="setting-item">
@@ -2622,7 +2676,7 @@ function Settings({
             <h2>Privacy</h2>
             <div className="settings-container">
               <div className="settingsHintText">
-                Choose who can see each part of your profile. Friends are people you follow who
+                Choose who can find you, contact you and see each part of your profile. Friends are people you follow who
                 follow you back.
               </div>
 
@@ -2688,7 +2742,8 @@ function Settings({
               </div>
               <div className="settingsHintText settingsHintText--tight">
                 New followers need your approval, and people who don't follow you only see your
-                name and picture. Turning this off approves everyone waiting.
+                name and picture, whatever is set above. You still show in search unless you turn that
+                off. Turning this off approves everyone waiting.
               </div>
             </div>
           </section>

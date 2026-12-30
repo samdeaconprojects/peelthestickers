@@ -18,8 +18,9 @@ __DOMAIN__ {
 		# the 3D cube viewer keep working.
 		X-Frame-Options "DENY"
 		Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
-		# Smart cubes need Bluetooth; nothing uses the camera, mic or location.
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Smart cubes need Bluetooth, and a wired Stackmat timer is read through
+		# the microphone input; nothing uses the camera or location.
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Opener-Policy "same-origin"
 		-Server
 	}

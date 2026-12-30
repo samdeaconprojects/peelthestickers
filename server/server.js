@@ -157,6 +157,8 @@ const { MAX_GROUP_MEMBERS, MAX_ROOM_MEMBERS, hasPlaceFor } = require("./lib/memb
 const { createProfileCache, profileIDsFromWrite } = require("./lib/profileCache");
 const { buildFeed, toProfileCard } = require("./lib/feed");
 const { createRateLimiter, rateLimitMiddleware } = require("./lib/rateLimit");
+const { createPeopleDirectory } = require("./lib/peopleSearch");
+const { registerClubRoutes } = require("./lib/clubRoutes");
 const { createAdminMetrics } = require("./lib/adminMetrics");
 const {
   normalizeEmail,
@@ -265,6 +267,23 @@ if (String(process.env.PTS_ADMIN_METRICS_DAILY || "true").toLowerCase() !== "fal
 }
 const profileCache = createProfileCache({
   ttlMs: Math.max(0, Number(process.env.PTS_PROFILE_CACHE_MS || 5000)),
+});
+// Names people search matches against; profile writes refresh their row.
+const peopleDirectory = createPeopleDirectory({
+  listUserIDs: async () =>
+    (
+      await queryAllPages({
+        TableName: TABLE,
+        KeyConditionExpression: "PK = :pk",
+        ExpressionAttributeValues: { ":pk": "ADMIN#USERS" },
+        ProjectionExpression: "UserID",
+      })
+    ).map((item) => item.UserID),
+  loadProfiles: (ids) =>
+    batchGetItems(
+      ids.map((id) => ({ PK: `USER#${id}`, SK: "PROFILE" })),
+      { projection: "PK, #n, Username, WCAID", names: { "#n": "Name" }, concurrency: 8 }
+    ),
 });
 const notificationClientsByUser = new Map();
 const SSE_KEEPALIVE_MS = 25000;
@@ -736,7 +755,11 @@ ddb.send = async function instrumentedSend(command, ...args) {
   const touchedProfileIDs = profileIDsFromWrite(commandName, command?.input);
   touchedProfileIDs.forEach((id) => profileCache.invalidate(id));
   if (touchedProfileIDs.length) {
-    const invalidateAfter = () => touchedProfileIDs.forEach((id) => profileCache.invalidate(id));
+    const invalidateAfter = () =>
+      touchedProfileIDs.forEach((id) => {
+        profileCache.invalidate(id);
+        peopleDirectory.markDirty(id);
+      });
     try {
       return await instrumentedSendInner(command, commandName, startedAt, args);
     } finally {
@@ -983,7 +1006,7 @@ function buildDefaultTagConfig(tagOptions = null) {
       },
       TimerInput: {
         label: "Timer Input",
-        options: ["Keyboard", "Type", "Stackmat", "GAN Bluetooth", "GAN Cube"],
+        options: ["Keyboard", "Type", "Stackmat Timer", "GAN Bluetooth", "QiYi Timer", "GAN Cube"],
       },
       SolveSource: {
         label: "Solve Source",
@@ -6488,6 +6511,25 @@ async function canViewSection(req, ownerID, section) {
   return canView === null || canView[section] === true;
 }
 
+// People the signed-in user may not start a chat with or add to a group chat
+// (their "messages" setting). Only for new chats: ones that already exist keep
+// working. People with no profile are left to the route.
+async function listUnreachableMembers(req, memberIDs) {
+  const others = memberIDs.filter((id) => id !== req.auth.userID);
+  const allowed = await mapWithConcurrency(others, 25, (id) => canViewSection(req, id, "messages"));
+  return others.filter((_, i) => !allowed[i]);
+}
+
+function sendUnreachable(res, ids) {
+  const names = ids.slice(0, 3).map((id) => `@${id}`).join(", ");
+  const more = ids.length > 3 ? ` and ${ids.length - 3} more` : "";
+  return res.status(403).json({
+    error: `${names}${more} ${ids.length === 1 ? "limits" : "limit"} who can message them`,
+    code: "MESSAGES_PRIVATE",
+    userIDs: ids,
+  });
+}
+
 app.use("/api", async (req, res, next) => {
   if (req.method !== "GET") return next();
   const url = `/api${req.path}`;
@@ -6520,7 +6562,7 @@ app.use("/api", async (req, res, next) => {
 
 // Date of the Terms/Privacy text in src/components/Legal. Bump it when they
 // change so we know which version each account agreed to.
-const TERMS_VERSION = "2026-11-10";
+const TERMS_VERSION = "2026-12-27";
 
 function authItemKey(userID) {
   return { PK: `USER#${userID}`, SK: "AUTH" };
@@ -11133,6 +11175,11 @@ app.post("/api/postComments/:userID/:timestamp", async (req, res) => {
     if (!(await canViewSection(req, userID, "posts"))) {
       return res.status(403).json({ error: "This is private", code: "PRIVATE", section: "posts" });
     }
+    if (!(await canViewSection(req, userID, "comments"))) {
+      return res
+        .status(403)
+        .json({ error: "They limit who can comment on their posts", code: "PRIVATE", section: "comments" });
+    }
 
     const { comments } = await appendCommentToPost(
       { PK: `USER#${userID}`, SK: `POST#${timestamp}` },
@@ -11306,6 +11353,9 @@ app.post("/api/group", async (req, res) => {
         code: "GROUP_FULL",
       });
     }
+
+    const unreachable = await listUnreachableMembers(req, memberIDs);
+    if (unreachable.length) return sendUnreachable(res, unreachable);
 
     const ts = nowIso();
     const groupMeta = buildGroupMetaItem({
@@ -12001,6 +12051,9 @@ app.post("/api/conversation", async (req, res) => {
       });
     }
 
+    const unreachable = await listUnreachableMembers(req, memberIDs);
+    if (unreachable.length) return sendUnreachable(res, unreachable);
+
     const created = await createConversationRecords({
       conversationID,
       conversationType,
@@ -12093,6 +12146,12 @@ app.post("/api/message", async (req, res) => {
     let members = [];
 
     if (!meta) {
+      // A first message creates the chat, so it needs the same check.
+      const dmMembers = parseLegacyDmConversationID(conversationID) || [];
+      if (dmMembers.includes(senderID)) {
+        const unreachable = await listUnreachableMembers(req, dmMembers);
+        if (unreachable.length) return sendUnreachable(res, unreachable);
+      }
       const legacy = await ensureLegacyConversationRecords(conversationID, senderID);
       meta = legacy.meta;
       members = legacy.members;
@@ -12261,6 +12320,11 @@ app.get("/api/messages/:conversationID", async (req, res) => {
     let members = [];
 
     if (!meta) {
+      const dmMembers = parseLegacyDmConversationID(conversationID) || [];
+      if (dmMembers.includes(viewerID)) {
+        const unreachable = await listUnreachableMembers(req, dmMembers);
+        if (unreachable.length) return sendUnreachable(res, unreachable);
+      }
       const legacy = await ensureLegacyConversationRecords(conversationID, viewerID);
       meta = legacy.meta;
       members = legacy.members;
@@ -12504,6 +12568,22 @@ app.delete("/api/groupPost/:groupID/:timestamp/:userID", async (req, res) => {
     console.error("DELETE /api/groupPost error:", e);
     return res.status(500).json({ error: e?.message || "Server error" });
   }
+});
+
+// -------------------- SEARCH AND GROUPS (clubs) --------------------
+registerClubRoutes({
+  app,
+  ddb,
+  table: TABLE,
+  peopleDirectory,
+  getCachedUserProfile,
+  queryAllPages,
+  batchGetItems,
+  deleteItemsByKey,
+  mapWithConcurrency,
+  buildServerComment,
+  appendCommentToPost,
+  sendServerError,
 });
 
 // Express 4 doesn't catch async handler rejections, and Node treats an

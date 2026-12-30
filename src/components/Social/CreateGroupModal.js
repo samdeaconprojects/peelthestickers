@@ -60,7 +60,7 @@ function CreateGroupModal({
   return (
     <div className="createGroupOverlay" onClick={onClose}>
       <div className="createGroupModal" onClick={(e) => e.stopPropagation()}>
-        <h2>{mode === 'room' ? 'Open Room' : 'Create Group'}</h2>
+        <h2>{mode === 'room' ? 'Open Room' : 'New Group Chat'}</h2>
 
         <div className="createGroupModeToggle" role="tablist" aria-label="Conversation mode">
           <button
@@ -68,7 +68,7 @@ function CreateGroupModal({
             className={mode === 'group' ? 'isActive' : ''}
             onClick={() => setMode('group')}
           >
-            Group
+            Group chat
           </button>
           <button
             type="button"
@@ -84,7 +84,7 @@ function CreateGroupModal({
           type="text"
           value={groupName}
           onChange={(e) => setGroupName(e.target.value)}
-          placeholder={mode === 'room' ? 'Room name' : 'Group name'}
+          placeholder={mode === 'room' ? 'Room name' : 'Chat name'}
           maxLength={60}
         />
 
@@ -148,7 +148,7 @@ function CreateGroupModal({
               !groupName.trim() || (!selectedFriendIDs.length && mode === 'group') || isSubmitting
             }
           >
-            {isSubmitting ? 'Creating...' : mode === 'room' ? 'Open Room' : 'Create Group'}
+            {isSubmitting ? 'Creating...' : mode === 'room' ? 'Open Room' : 'Create Chat'}
           </button>
         </div>
       </div>

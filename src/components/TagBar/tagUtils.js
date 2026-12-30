@@ -76,7 +76,7 @@ export const DEFAULT_TAG_CONFIG = {
     },
     TimerInput: {
       label: "Timer Input",
-      options: ["Keyboard", "Type", "Stackmat", "GAN Bluetooth", "GAN Cube"],
+      options: ["Keyboard", "Type", "Stackmat Timer", "GAN Bluetooth", "QiYi Timer", "GAN Cube"],
     },
     SolveSource: {
       label: "Solve Source",

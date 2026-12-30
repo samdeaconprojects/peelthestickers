@@ -213,6 +213,8 @@ export const defaultSettings = {
   tolerateDnfInMeans: true,
   homeLeftOfTimer: "none",
   homeAveragesOrder: "single-last",
+  // Phones: the averages table under the timer is off until it is turned on.
+  homeAveragesOnSmallScreens: false,
   verticalTimeListOrder: "newest-first",
   // Time list beside the timer: scroll through it (true) or page 12 at a time with arrows.
   verticalTimeListScroll: true,
@@ -301,6 +303,14 @@ function normalizeSmartCubeProvider() {
   return "auto";
 }
 
+// "Stackmat" was only ever a second name for typing times in. The real timer is
+// "Stackmat Timer" (src/smart/timerDevices.js).
+function normalizeTimerInput(rawValue) {
+  const raw = String(rawValue || "").trim();
+  if (raw === "Stackmat") return "Type";
+  return raw || defaultSettings.timerInput;
+}
+
 const HOME_LEFT_OF_TIMER_OPTIONS = ["none", "timelist", "averages"];
 
 function normalizeHomeLeftOfTimer(rawValue) {
@@ -373,6 +383,7 @@ function mergeSettings(input) {
   return {
     ...defaultSettings,
     ...safe,
+    timerInput: normalizeTimerInput(safe.timerInput),
     smartCubeProvider,
     smartCubeModels: normalizeSmartCubeModels(safe.smartCubeModels),
     cubeColors: normalizeCubeColors(safe.cubeColors),
@@ -410,6 +421,7 @@ function mergeSettings(input) {
     playerBarTagFields,
     homeLeftOfTimer: normalizeHomeLeftOfTimer(safe.homeLeftOfTimer),
     homeAveragesOrder: normalizeHomeAveragesOrder(safe.homeAveragesOrder),
+    homeAveragesOnSmallScreens: safe.homeAveragesOnSmallScreens === true,
     verticalTimeListOrder: normalizeVerticalTimeListOrder(safe.verticalTimeListOrder),
     verticalTimeListScroll: safe.verticalTimeListScroll !== false,
     // legacy whitePuzzleSVGs toggle only covered the best time matrix

@@ -4,6 +4,8 @@
 
 .tagEditor {
   display: grid;
+  /* minmax(0, …): a long tag name shortens instead of widening the whole editor. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -15,6 +17,7 @@
 
 .tagEditorSubgroup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: -2px 0 4px 14px;
   padding-left: 12px;
@@ -38,6 +41,8 @@
 
 .tagEditorFieldBtn {
   width: 100%;
+  height: auto;
+  flex: 0 0 auto;
   min-height: 42px;
   border-radius: 12px;
   border: 1px solid rgba(255,255,255,0.16);
@@ -66,6 +71,8 @@
 }
 
 .tagEditorFieldValue {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 800;
   opacity: 0.65;
@@ -94,6 +101,7 @@
   --tag-chip-bg: rgba(46, 196, 182, 0.18);
   min-height: 32px;
   min-width: 0;
+  max-width: 100%;
   border-radius: 10px;
   border: 2px solid var(--tag-chip-border);
   background: var(--tag-chip-bg);
@@ -441,7 +449,8 @@
 
 .tagEditor--home {
   max-height: 52vh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-right: 2px;
 }
 
@@ -776,6 +785,7 @@
     right: 12px;
     width: auto;
     max-height: calc(100dvh - 88px);
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 16px;
     box-sizing: border-box;

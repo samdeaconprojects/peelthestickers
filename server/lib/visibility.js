@@ -24,13 +24,29 @@ const AUDIENCE_RANK = { public: 0, followers: 1, friends: 2, private: 3 };
 // fullStats: the whole stats page, as the owner sees it.
 // Defaults: the profile page is public, full stats only go to people the owner
 // shares with (StatsAllowedFriends).
+// search: who finds this account in people search. It is the one section a
+// private account doesn't close on its own: people have to find you to ask to
+// follow you, and all they get is the profile card.
+// messages: who can start a chat with them or add them to a group chat.
+// comments: who can comment on their posts (they must also see the posts).
+// groups: who sees the groups they're in. Private groups never show to anyone
+// outside the group, whatever this says.
 const PRIVACY_SECTIONS = {
+  search: "public",
   profileStats: "public",
   posts: "public",
   friendsList: "public",
   liveRoom: "followers",
   fullStats: "private",
+  messages: "public",
+  comments: "public",
+  groups: "followers",
+  wcaID: "public",
+  cubes: "public",
 };
+
+// Sections PrivateAccount leaves to their own setting.
+const PRIVATE_ACCOUNT_EXEMPT = new Set(["search"]);
 
 // Privacy maps saved before this version were written by a backfill, not by
 // the user, so they are ignored in favour of the defaults.
@@ -41,6 +57,20 @@ const STATS_GRANT_SECTIONS = new Set(["profileStats", "fullStats"]);
 
 // Profile fields only the owner ever receives.
 const OWNER_ONLY_FIELDS = ["Settings", "TagConfig", "FollowRequests", "Privacy", "StatsAllowedFriends"];
+
+// Bookkeeping about the account that is nobody else's business.
+const INTERNAL_FIELDS = [
+  "IsPaid",
+  "isPaid",
+  "ImportSolveTier",
+  "importSolveTier",
+  "ImportSolveLimit",
+  "importSolveLimit",
+  "ImportSolveCount",
+  "importSolveCount",
+  "FollowRev",
+  "LastPostAt",
+];
 
 function cleanIDList(value) {
   if (!Array.isArray(value)) return [];
@@ -103,7 +133,13 @@ function canView(section, relationship, ownerProfile, viewerID = "") {
   }
 
   // A private account shows nothing but the profile card to non-followers.
-  if (ownerProfile?.PrivateAccount === true && relationship === "public") return false;
+  if (
+    ownerProfile?.PrivateAccount === true &&
+    relationship === "public" &&
+    !PRIVATE_ACCOUNT_EXEMPT.has(section)
+  ) {
+    return false;
+  }
 
   const audience = normalizePrivacy(ownerProfile?.Privacy)[section];
   const rank = RELATIONSHIP_RANK[relationship] ?? 0;
@@ -148,7 +184,12 @@ function sanitizeProfileForViewer(ownerProfile, viewerID, viewerProfile, opts = 
 
   const viewerIDTrim = String(viewerID || "").trim();
   const grantedStats = cleanIDList(ownerProfile.StatsAllowedFriends).includes(viewerIDTrim);
-  for (const field of OWNER_ONLY_FIELDS) delete out[field];
+  for (const field of [...OWNER_ONLY_FIELDS, ...INTERNAL_FIELDS]) delete out[field];
+  if (!viewer.canView.wcaID) out.WCAID = "";
+  if (!viewer.canView.cubes) out.CubeCollection = [];
+  if (!viewer.canView.liveRoom) delete out.ActiveRoomID;
+  // Tag values (cube models, sources, people's own notes) belong to full stats.
+  if (!viewer.canView.fullStats) delete out.TagCatalog;
   // Clients check StatsAllowedFriends.includes(me); keep only that answer.
   out.StatsAllowedFriends = grantedStats ? [viewerIDTrim] : [];
 
@@ -161,6 +202,26 @@ function sanitizeProfileForViewer(ownerProfile, viewerID, viewerProfile, opts = 
     out.StatLists = ownerProfile.StatLists.filter((list) => list && list.visible === true);
   }
   return out;
+}
+
+// The least anyone needs to draw a person in a list: search results, group
+// members, post authors, leaderboards. Unlike toProfileCard it is built up
+// from named fields, so a new profile field can't leak through it.
+function toPersonCard(ownerProfile, viewerID, viewerProfile, opts = {}) {
+  if (!ownerProfile) return null;
+  const viewer = buildViewerAccess(viewerID, ownerProfile, viewerProfile, opts);
+  const userID = profileUserID(ownerProfile);
+  return {
+    UserID: userID,
+    Name: String(ownerProfile.Name || ownerProfile.Username || userID),
+    Username: String(ownerProfile.Username || userID),
+    Color: String(ownerProfile.Color || "#2EC4B6"),
+    ProfileEvent: String(ownerProfile.ProfileEvent || "333"),
+    ProfileScramble: String(ownerProfile.ProfileScramble || ""),
+    PrivateAccount: ownerProfile.PrivateAccount === true,
+    Relationship: viewer.relationship,
+    FollowRequested: viewer.followRequested,
+  };
 }
 
 module.exports = {
@@ -177,4 +238,5 @@ module.exports = {
   canView,
   buildViewerAccess,
   sanitizeProfileForViewer,
+  toPersonCard,
 };

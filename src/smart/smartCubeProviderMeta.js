@@ -12,6 +12,10 @@ export const SMART_CUBE_PROVIDER_META = {
     label: "MoYu WCU",
     shortLabel: "MoYu",
   },
+  qiyi: {
+    label: "QiYi",
+    shortLabel: "QiYi",
+  },
   auto: {
     label: "Smart Cube",
     shortLabel: "Smart Cube",

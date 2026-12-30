@@ -1,141 +1,374 @@
+/* Same shell as the solve and average popups (Detail.css), in the sharer's
+   profile color: --share-accent / --share-ink are set by SharePostModal.js. */
 .sharePostOverlay {
   position: fixed;
   inset: 0;
-  z-index: 2400;
-  background: rgba(6, 10, 14, 0.76);
+  /* Above the stats and solve popups (up to 4100) it can open from. */
+  z-index: 4500;
+  background: rgba(8, 12, 16, 0.62);
+  backdrop-filter: blur(4px);
   display: grid;
-  place-items: center;
-  padding: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  /* Hung from the top, not centred, so the tiles stay put as the lists change
+     the popup's height. */
+  place-items: start center;
+  --share-top: 8vh;
+  padding: var(--share-top) 28px 28px;
   box-sizing: border-box;
 }
 
 .sharePostModal {
-  width: min(560px, 100%);
-  border-radius: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(180deg, rgba(18, 28, 34, 0.98), rgba(10, 16, 20, 0.98));
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
-  padding: 18px;
-  box-sizing: border-box;
-}
-
-.sharePostHeader {
+  --share-soft: color-mix(in srgb, var(--share-accent) 20%, transparent);
+  --share-line: rgba(255, 255, 255, 0.14);
+  --share-fill: rgba(255, 255, 255, 0.04);
+  --share-dim: rgba(255, 255, 255, 0.62);
   display: flex;
+  flex-direction: column;
+  width: min(540px, 100%);
+  max-height: calc(100vh - var(--share-top) - 28px);
+  max-height: calc(100dvh - var(--share-top) - 28px);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  border-radius: 22px;
+  background: var(--detail-surface-strong);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  text-align: left;
+}
+
+.sharePostModal--chart {
+  width: min(760px, 100%);
+}
+
+/* App.css dims every button and lifts it above its neighbours; undo both. */
+.sharePostModal button {
+  z-index: auto;
+  opacity: 1;
+  font: inherit;
+}
+
+.sharePostModal button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sharePostModal button:focus-visible,
+.sharePostModal label:has(:focus-visible) {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.sharePostBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 20px 4px;
+}
+
+.sharePostPreview {
+  margin: 0 0 14px;
+}
+
+/* Charts are laid out at feed width and shrunk, so the whole card shows without
+   pushing the choices below it off screen. */
+.sharePostModal--chart .sharePostPreview {
+  zoom: 0.6;
+  max-height: 480px;
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+
+.sharePostPreview .statSharePostHeader {
+  margin: 0 0 14px;
+}
+
+.sharePostPreview :is(.statSharePostTitle, .statSharePostHighlight) {
+  font-size: 1.7rem;
+}
+
+.sharePostPreview .statSharePostContext {
+  font-size: 1.35rem;
+}
+
+.sharePostPreview .sharedStatExact {
+  width: 100%;
+  max-width: none;
+  margin-top: 0;
+}
+
+/* The solve table runs on; fade it out rather than cutting a row in half. */
+.sharePostPreview:has(.stats-item--table) {
+  mask-image: linear-gradient(#000 75%, transparent);
+}
+
+/* The whole tile or row is the control; the radio stays for the keyboard. */
+.sharePostRadio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sharePostTargets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sharePostTarget {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+  padding: 12px 4px 10px;
+  border: 1px solid var(--share-line);
+  border-radius: 12px;
+  background: var(--share-fill);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-.sharePostTitle {
-  color: white;
-  font-size: 1.2rem;
-  font-weight: 900;
+.sharePostTarget svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.sharePostClose {
-  width: 38px;
-  min-width: 38px;
+.sharePostTarget:hover,
+.sharePostRow:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sharePostTarget.is-active {
+  border-color: var(--share-accent);
+  background: var(--share-soft);
+  color: #fff;
+}
+
+.sharePostField {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--share-line);
+  border-radius: 12px;
+  background: var(--share-fill);
+  color: #fff;
+  font: inherit;
+  /* Under 16px, phones zoom in on focus. */
+  font-size: 16px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.sharePostField::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.sharePostField:focus {
+  border-color: var(--share-accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sharePostSearch {
+  margin-top: 12px;
+}
+
+.sharePostList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 218px;
+  margin-top: 12px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--share-line);
+  border-radius: 12px;
+}
+
+.sharePostSearch + .sharePostList {
+  margin-top: 8px;
+}
+
+.sharePostRow {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  box-sizing: border-box;
+  padding: 5px 10px 5px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.sharePostRow.is-active {
+  background: var(--share-soft);
+}
+
+.sharePostModal .sharePostRow:has(:focus-visible) {
+  outline-offset: -2px;
+}
+
+.sharePostAvatar {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+}
+
+.sharePostAvatar .groupAvatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  font-size: 0.9rem;
+}
+
+/* The 86px picture from Messages, shrunk whole so the puzzle stays centred;
+   its borders are thickened to survive that. */
+.sharePostAvatar .profilePicturePost {
+  zoom: calc(40 / 86);
+  box-sizing: border-box;
+  margin: 0;
+  border-width: 4px;
+  border-radius: 18px;
+}
+
+.sharePostAvatar .profilePicturePost--group {
+  border: 0;
+  border-radius: 0;
+}
+
+.sharePostAvatar .groupAvatarCluster {
   padding: 0;
-  font-size: 1.3rem;
-  opacity: 0.8;
+}
+
+.sharePostAvatar .groupAvatarMini {
+  box-sizing: border-box;
+  border-width: 2px;
+}
+
+.sharePostRowText {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sharePostRowName {
+  overflow: hidden;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharePostRowMeta {
+  color: var(--share-dim);
+  font-size: 0.8rem;
+}
+
+.sharePostCheck {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+}
+
+.sharePostRow.is-active .sharePostCheck {
+  border: 5px solid var(--share-accent);
+  background: #fff;
+}
+
+.sharePostHint {
+  margin: 12px 2px 0;
+  color: var(--share-dim);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.sharePostList .sharePostHint {
+  margin: 8px;
 }
 
 .sharePostLabel {
   display: block;
-  margin-top: 16px;
-  margin-bottom: 8px;
+  margin: 16px 0 6px;
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.9rem;
   font-weight: 800;
 }
 
-.sharePostTargetSection {
-  margin-top: 16px;
-}
-
-.sharePostTargetOptions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.sharePostTargetOption {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 999px;
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  padding: 10px 14px;
-  color: rgba(255, 255, 255, 0.84);
-  font-weight: 800;
-}
-
-.sharePostTargetOption.is-active {
-  border-color: rgba(46, 196, 182, 0.72);
-  background: rgba(46, 196, 182, 0.12);
-  color: white;
-}
-
-.sharePostTargetOption.is-disabled {
-  opacity: 0.6;
-}
-
-.sharePostTargetOption input {
-  margin: 0;
-}
-
-.sharePostSelect {
-  width: 100%;
-  margin-top: 10px;
-  border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: white;
-  padding: 12px 14px;
-  box-sizing: border-box;
-  font: inherit;
-  outline: none;
-}
-
-.sharePostSelect:focus {
-  border-color: rgba(46, 196, 182, 0.7);
-}
-
-.sharePostHint {
-  margin-top: 10px;
-  color: rgba(255, 255, 255, 0.66);
-  font-size: 0.92rem;
-  font-weight: 700;
-}
-
 .sharePostInput {
-  width: 100%;
-  border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: white;
-  padding: 12px 14px;
-  box-sizing: border-box;
-  font: inherit;
-  resize: vertical;
-  outline: none;
-}
-
-.sharePostInput:focus {
-  border-color: rgba(46, 196, 182, 0.7);
+  min-height: 68px;
+  resize: none;
 }
 
 .sharePostError {
   margin-top: 10px;
-  color: #ff8f8f;
-  font-size: 0.92rem;
+  color: #ff9d9d;
+  font-size: 0.9rem;
   font-weight: 700;
 }
 
 .sharePostActions {
-  margin-top: 16px;
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
+  padding: 14px 20px 20px;
+}
+
+.sharePostModal .sharePostBtn {
+  height: 40px;
+  min-width: 92px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  font-weight: 800;
+}
+
+.sharePostModal .sharePostBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sharePostModal .sharePostBtn--primary {
+  border-color: var(--share-accent);
+  background: var(--share-accent);
+  color: var(--share-ink);
+}
+
+.sharePostModal .sharePostBtn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--share-accent) 85%, #fff);
+}
+
+@media (max-width: 560px) {
+  .sharePostOverlay {
+    --share-top: 8vh;
+    padding: var(--share-top) 12px 12px;
+  }
+
+  .sharePostModal {
+    max-height: calc(100vh - var(--share-top) - 12px);
+    max-height: calc(100dvh - var(--share-top) - 12px);
+  }
+
+  .sharePostModal .sharePostBtn {
+    flex: 1;
+    height: 44px;
+  }
 }

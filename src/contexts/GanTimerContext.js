@@ -7,10 +7,18 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { GanTimerClient, GanTimerState, ganTimeToMs } from "../smart/ganTimerClient";
+import { isPickerCancelled } from "../smart/bluetoothSupport";
+import { GanTimerState, ganTimeToMs } from "../smart/ganTimerClient";
+import { getTimerDevice } from "../smart/timerDevices";
 import { useSettings } from "./SettingsContext";
 
+// Named for the first timer it supported; it now runs whichever physical timer
+// is the Timer Input (GAN, QiYi, Stackmat: see smart/timerDevices.js). They all
+// report the GAN library's states.
 const GanTimerContext = createContext(null);
+
+const NO_SIGNAL_NOTICE =
+  "No signal from the timer. Check that it is on and its cable is plugged in, then the audio input in Settings › Timer.";
 
 export const useGanTimer = () => useContext(GanTimerContext);
 
@@ -82,7 +90,7 @@ function getSolveDisplaySignature(solve) {
 
 export function GanTimerProvider({ children }) {
   const { settings } = useSettings();
-  const isGanMode = settings?.timerInput === "GAN Bluetooth";
+  const timerInput = settings?.timerInput;
 
   const [ganConnected, setGanConnected] = useState(false);
   const [ganConnecting, setGanConnecting] = useState(false);
@@ -90,12 +98,16 @@ export function GanTimerProvider({ children }) {
   const [ganAwaitingFinal, setGanAwaitingFinal] = useState(false);
   const [ganReady, setGanReady] = useState(false);
   const [ganDot, setGanDot] = useState("disconnected");
+  // What the user should know about the connection, "" when all is well.
+  const [ganNotice, setGanNotice] = useState("");
   const [timerOn, setTimerOn] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
   const [lastTime, setLastTime] = useState(0);
   const [lastPenalty, setLastPenalty] = useState(null);
 
   const ganClientRef = useRef(null);
+  // The Timer Input the client was made for.
+  const connectedInputRef = useRef(null);
   const ganSaveLockRef = useRef(false);
   const ganReadFallbackLockRef = useRef(false);
   const addTimeHandlerRef = useRef(null);
@@ -109,9 +121,10 @@ export function GanTimerProvider({ children }) {
     setTimerOn(false);
   }, []);
 
-  const startLocalStopwatch = useCallback(() => {
-    startRef.current = Date.now();
-    setElapsedTime(0);
+  // elapsedMs: how far in the timer already is (picked up mid-solve).
+  const startLocalStopwatch = useCallback((elapsedMs = 0) => {
+    startRef.current = Date.now() - elapsedMs;
+    setElapsedTime(elapsedMs);
     setTimerOn(true);
 
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -177,6 +190,7 @@ export function GanTimerProvider({ children }) {
     setGanAwaitingFinal(false);
     setGanReady(false);
     setGanDot("disconnected");
+    setGanNotice("");
 
     ganSaveLockRef.current = false;
     ganReadFallbackLockRef.current = false;
@@ -185,13 +199,22 @@ export function GanTimerProvider({ children }) {
 
   const connectGan = useCallback(async () => {
     if (ganConnecting) return;
+    const device = getTimerDevice(timerInput);
+    if (!device) return;
+
+    const unavailable = device.unavailableReason();
+    setGanNotice(unavailable);
+    if (unavailable) return;
 
     setGanStatus("");
     setGanConnecting(true);
     setGanDot("connecting");
 
     try {
-      if (!ganClientRef.current) ganClientRef.current = new GanTimerClient();
+      if (!ganClientRef.current || connectedInputRef.current !== timerInput) {
+        ganClientRef.current = device.createClient();
+        connectedInputRef.current = timerInput;
+      }
 
       await ganClientRef.current.connect({
         onState: async (ev) => {
@@ -215,7 +238,18 @@ export function GanTimerProvider({ children }) {
 
             setGanReady(false);
             setGanAwaitingFinal(false);
-            startLocalStopwatch();
+            startLocalStopwatch(Number(ev.elapsedMs) || 0);
+          }
+
+          // Reset during a solve: drop it.
+          if (ev?.state === GanTimerState.IDLE) stopLocalStopwatch();
+
+          // Stopped, with the final time still to come: show this one meanwhile.
+          if (ev?.pendingMs != null) {
+            stopLocalStopwatch();
+            setLastTime(ev.pendingMs);
+            setLastPenalty(null);
+            return;
           }
 
           if (ev?.state === GanTimerState.STOPPED || ev?.state === GanTimerState.FINISHED) {
@@ -236,6 +270,16 @@ export function GanTimerProvider({ children }) {
 
         onSolve: ({ ms }) => {
           finalizeGanSolve(ms);
+        },
+
+        // Stackmat only: listening is not the same as hearing the timer.
+        onSignal: (hasSignal) => {
+          setGanDot(hasSignal ? "connected" : "connecting");
+          setGanNotice(hasSignal ? "" : NO_SIGNAL_NOTICE);
+          if (!hasSignal) {
+            setGanReady(false);
+            stopLocalStopwatch();
+          }
         },
 
         onDisconnect: () => {
@@ -268,16 +312,19 @@ export function GanTimerProvider({ children }) {
 
       setGanConnected(true);
       setGanStatus("Connected");
-      setGanDot("connected");
+      // A Stackmat client is only listening until it hears the timer.
+      setGanDot(ganClientRef.current.hasSignal === false ? "connecting" : "connected");
     } catch (e) {
-      console.error("GAN connect failed:", e);
+      console.error("Timer connect failed:", e);
       setGanStatus("Connect failed");
       setGanConnected(false);
-      setGanDot("error");
+      const cancelled = isPickerCancelled(e);
+      setGanDot(cancelled ? "disconnected" : "error");
+      setGanNotice(cancelled ? "" : e?.message || "Couldn't connect to the timer.");
     } finally {
       setGanConnecting(false);
     }
-  }, [finalizeGanSolve, ganConnecting, startLocalStopwatch, stopLocalStopwatch, tryFallbackReadFromTimer]);
+  }, [finalizeGanSolve, ganConnecting, startLocalStopwatch, stopLocalStopwatch, timerInput, tryFallbackReadFromTimer]);
 
   const registerAddTimeHandler = useCallback((handler) => {
     addTimeHandlerRef.current = typeof handler === "function" ? handler : null;
@@ -296,8 +343,13 @@ export function GanTimerProvider({ children }) {
   }, [timerOn]);
 
   useEffect(() => {
-    if (!isGanMode && ganConnected) disconnectGan();
-  }, [disconnectGan, ganConnected, isGanMode]);
+    if (ganConnected && connectedInputRef.current !== timerInput) disconnectGan();
+  }, [disconnectGan, ganConnected, timerInput]);
+
+  // A notice about one timer means nothing for the next.
+  useEffect(() => {
+    setGanNotice("");
+  }, [timerInput]);
 
   useEffect(() => {
     return () => {
@@ -316,6 +368,7 @@ export function GanTimerProvider({ children }) {
       ganAwaitingFinal,
       ganReady,
       ganDot,
+      ganNotice,
       timerOn,
       elapsedTime,
       lastTime,
@@ -333,6 +386,7 @@ export function GanTimerProvider({ children }) {
       ganConnected,
       ganConnecting,
       ganDot,
+      ganNotice,
       ganReady,
       ganStatus,
       lastPenalty,

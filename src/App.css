@@ -261,6 +261,7 @@ body {
 }
 
 .left-slot-auth {
+  position: relative;
   width: 100%;
   max-width: var(--home-side-slot-width, clamp(220px, 16vw, 260px));
   justify-self: start;

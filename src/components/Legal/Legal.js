@@ -7,7 +7,7 @@ import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
 import "./Legal.css";
 
-export const LEGAL_UPDATED = "November 10, 2026";
+export const LEGAL_UPDATED = "December 27, 2026";
 export const CONTACT_EMAIL = "ptstimer@gmail.com";
 
 const Mail = () => <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
@@ -129,7 +129,9 @@ export function PrivacyPage() {
         Your username and basic profile are visible to other signed-in users. Your stats, solves
         and posts follow the privacy settings on your profile. Messages are visible to the people
         in that conversation. Comments are visible to anyone who can see the post. Data you put
-        in shared rooms, groups and tournaments is visible to their members.
+        in shared rooms, group chats, private groups and tournaments is visible to their members.
+        What you post in a public group, and your competition results there, are visible to all
+        signed-in users. You can choose whether you appear in search.
       </p>
 
       <h2>Where it's stored</h2>

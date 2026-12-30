@@ -1,10 +1,10 @@
 // src/smart/autoCubeClient.js
 //
 // One "Connect smart cube" button for every supported brand: a single Bluetooth
-// picker lists GAN and MoYu cubes together, and the cube picked decides which
-// driver (GanCubeClient / MoyuCubeClient) runs it.
+// picker lists GAN, MoYu and QiYi cubes together, and the cube picked decides
+// which driver (GanCubeClient / MoyuCubeClient / QiyiCubeClient) runs it.
 //
-// Both drivers call navigator.bluetooth.requestDevice() themselves (the GAN one
+// The drivers call navigator.bluetooth.requestDevice() themselves (the GAN one
 // inside gan-web-bluetooth), so while the chosen driver connects, that call is
 // answered with the device already picked instead of opening a second picker.
 // The first request asks for every brand's services and manufacturer data up
@@ -13,6 +13,8 @@
 import { GanCubeClient } from "./ganCubeClient";
 import { MoyuCubeClient, MOYU_NAME_PREFIXES } from "./moyuCubeClient";
 import { MOYU_SERVICE_UUID, moyuCompanyIds } from "./moyuProtocol";
+import { QiyiCubeClient } from "./qiyiCubeClient";
+import { QIYI_COMPANY_ID, QIYI_CUBE_NAME_PREFIXES, QIYI_CUBE_SERVICE } from "./qiyiProtocol";
 
 const GAN_NAME_PREFIXES = ["GAN", "MG", "AiCube"];
 const GAN_SERVICES = [
@@ -26,21 +28,31 @@ const GAN_COMPANY_IDS = Array.from({ length: 256 }, (_v, i) => (i << 8) | 0x01);
 export const SMART_CUBE_BRANDS = {
   gan: { key: "gan", label: "GAN cube" },
   moyu: { key: "moyu", label: "MoYu cube" },
+  qiyi: { key: "qiyi", label: "QiYi cube" },
 };
 
-/** Which driver a cube's advertised name belongs to ("gan" | "moyu" | null). */
+/** Which driver a cube's advertised name belongs to ("gan" | "moyu" | "qiyi" | null). */
 export function brandForDeviceName(name) {
   const n = String(name || "");
   if (MOYU_NAME_PREFIXES.some((p) => n.startsWith(p))) return "moyu";
+  if (QIYI_CUBE_NAME_PREFIXES.some((p) => n.startsWith(p))) return "qiyi";
   if (GAN_NAME_PREFIXES.some((p) => n.startsWith(p))) return "gan";
   return null;
 }
 
+function createBrandClient(brand) {
+  if (brand === "moyu") return new MoyuCubeClient();
+  if (brand === "qiyi") return new QiyiCubeClient();
+  return new GanCubeClient();
+}
+
 export function pickerOptions() {
-  const companies = [...new Set([...GAN_COMPANY_IDS, ...moyuCompanyIds()])];
+  const companies = [...new Set([...GAN_COMPANY_IDS, ...moyuCompanyIds(), QIYI_COMPANY_ID])];
   return {
-    filters: [...GAN_NAME_PREFIXES, ...MOYU_NAME_PREFIXES].map((namePrefix) => ({ namePrefix })),
-    optionalServices: [...GAN_SERVICES, MOYU_SERVICE_UUID],
+    filters: [...GAN_NAME_PREFIXES, ...MOYU_NAME_PREFIXES, ...QIYI_CUBE_NAME_PREFIXES].map(
+      (namePrefix) => ({ namePrefix })
+    ),
+    optionalServices: [...GAN_SERVICES, MOYU_SERVICE_UUID, QIYI_CUBE_SERVICE],
     optionalManufacturerData: companies,
   };
 }
@@ -93,7 +105,7 @@ export class AutoCubeClient {
 
     this.brand = brand;
     this.deviceName = device.name || null;
-    this.inner = brand === "moyu" ? new MoyuCubeClient() : new GanCubeClient();
+    this.inner = createBrandClient(brand);
     console.log(`[PTS] smart cube "${device.name}" → ${brand} driver`);
     return withPickedDevice(device, () => this.inner.connect(handlers));
   }

@@ -8,6 +8,7 @@ import PostDetail from "./PostDetail";
 import StatSharePost from "./StatSharePost";
 import ProfileHeader from "./ProfileHeader";
 import NameTag from "./NameTag";
+import ProfileGroups from "../Groups/ProfileGroups";
 import LineChart from "../Stats/LineChart";
 import EventCountPieChart from "../Stats/EventCountPieChart";
 import BarChart from "../Stats/BarChart";
@@ -1402,6 +1403,7 @@ function Profile({
         onUnfollow={!isOwn ? handleUnfollow : null}
         canViewFullStats={!isOwn && viewerAccess?.canView?.fullStats === true}
       />
+      <ProfileGroups userID={viewID} />
 
       {editingStats && (
         <div className="statsEditorOverlay" onClick={closeStatsEditor}>

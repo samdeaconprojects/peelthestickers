@@ -4412,10 +4412,6 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   const useBucketBackedRange = !!activeBucketSummary && !rawRangeViewActive;
   // Stat group B picks bucketed vs raw data on its own scope, independent of group A.
   const useCompareBucketBackedRange = !!activeCompareBucketSummary;
-  const isCompareAllTimeBucketOverview =
-    useCompareBucketBackedRange &&
-    effectiveCompareDateFilterStart === ALL_TIME_START_DAY &&
-    !!effectiveCompareDateFilterEnd;
   const tableUsesBucketRange =
     compareEnabled && tableCompareView === "compare" ? useCompareBucketBackedRange : useBucketBackedRange;
   // "Both" pairs A and B solve by solve, which needs raw solves on both sides.
@@ -10574,22 +10570,33 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   }
 
   // Which top bar tile is filled in: the scope row's solves or its Overview.
-  // Held with the page, so the two tiles always switch together.
-  const heldPage = statsBodyHeld ? drawnPageRef.current : null;
-  const primaryInOverview = showAllActive || isAllTimeBucketOverview;
-  const compareInOverview = effectiveCompareShowAllActive || isCompareAllTimeBucketOverview;
-  const primaryOverviewActive = heldPage ? heldPage.primaryOverviewActive : primaryInOverview;
-  const compareOverviewActive = heldPage ? heldPage.compareOverviewActive : compareInOverview;
+  // Follows the range that was picked, not the data behind it, and is never held
+  // with the page: the fill moves on the click, while the Overview still loads.
+  const primaryInOverview = showAllActive || (canUseBucketRange && isPrimaryAllTimeRange);
+  const compareInOverview =
+    effectiveCompareShowAllActive ||
+    (canUseCompareBucketRange &&
+      effectiveCompareDateFilterStart === ALL_TIME_START_DAY &&
+      !!effectiveCompareDateFilterEnd);
 
-  // Averages over every loaded solve, so held like the charts.
-  const statsOverview = statsBodyHeld && drawnPageRef.current ? drawnPageRef.current.overview : (
+  // The tiles' numbers average every loaded solve, so they are held like the charts.
+  const heldOverviewStats = statsBodyHeld ? drawnPageRef.current?.overviewStats : null;
+  const primaryOverviewStats = heldOverviewStats?.primary || {
+    overallSolves: stableOverallSolves,
+    overallStats: canonicalOverallStats,
+    allowOverallDerived: allowOverallDerivedMetrics,
+    profileColor: primaryAccentColor,
+  };
+  const compareOverviewStats = heldOverviewStats?.compare || {
+    overallSolves: compareFilteredRawSolves,
+    overallStats: compareOverallStats,
+    profileColor: compareStyle?.primary || "#7c8cff",
+  };
+  const statsOverview = (
         <>
           <StatsSummaryOverviewMini
-            overallSolves={stableOverallSolves}
-            overallStats={canonicalOverallStats}
-            allowOverallDerived={allowOverallDerivedMetrics}
-            profileColor={primaryAccentColor}
-            active={primaryOverviewActive}
+            {...primaryOverviewStats}
+            active={primaryInOverview}
             disabled={!canShowAll && !isPrimaryAllTimeRange}
             loading={loadingAllSolves || primaryOverallSummaryLoading}
             onClick={
@@ -10602,10 +10609,8 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
           />
           {showCompareOverviewMini ? (
             <StatsSummaryOverviewMini
-              overallSolves={compareFilteredRawSolves}
-              overallStats={compareOverallStats}
-              profileColor={compareStyle?.primary || "#7c8cff"}
-              active={compareOverviewActive}
+              {...compareOverviewStats}
+              active={compareInOverview}
               disabled={
                 linkStatsControls
                   ? !canShowAll && !isPrimaryAllTimeRange
@@ -11282,10 +11287,11 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
   useLayoutEffect(() => {
     if (!statsBodyHeld) {
       drawnPageRef.current = {
-        overview: statsOverview,
+        overviewStats: {
+          primary: primaryOverviewStats,
+          compare: showCompareOverviewMini ? compareOverviewStats : null,
+        },
         body: statsBody,
-        primaryOverviewActive,
-        compareOverviewActive,
       };
     }
   });
@@ -11358,7 +11364,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                 dateSummary: primaryDateSummary,
                 scopeModalKey: "primary",
                 scopeLabels: compareEnabled ? null : primaryScopeLabels,
-                selected: !primaryOverviewActive,
+                selected: !primaryInOverview,
                 onSwitchBack: primaryInOverview ? handleExitPrimaryOverview : null,
               })}
 
@@ -11373,7 +11379,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                   dateSummary: compareDateSummary,
                   loading: compareLoading,
                   scopeModalKey: "compare",
-                  selected: !compareOverviewActive,
+                  selected: !compareInOverview,
                   onSwitchBack: compareInOverview ? handleExitCompareOverview : null,
                 })}
             </div>

@@ -13,7 +13,7 @@ import Post from "../Profile/Post";
 import PostDetail from "../Profile/PostDetail";
 import StatSharePost from "../Profile/StatSharePost";
 import NameTag from "../Profile/NameTag";
-import { getUser } from "../../services/getUser";
+import ConversationAvatar, { buildConversationMembers } from "./ConversationAvatar";
 import { getFeed, getProfiles } from "../../services/getProfiles";
 import { addPostComment, addGroupPostComment } from "../../services/addPostComment";
 import { getMessagesPage } from "../../services/getMessages";
@@ -280,35 +280,6 @@ const buildPlaceholderDmConversation = (currentUserID, friendID, profile = null)
   };
 };
 
-const buildConversationMembers = (memberIDs, profilesById, currentUser) =>
-  (Array.isArray(memberIDs) ? memberIDs : [])
-    .map((memberID) => {
-      const id = String(memberID || "").trim();
-      if (!id) return null;
-      if (id === currentUser?.UserID) {
-        return {
-          id,
-          name: currentUser?.Name || currentUser?.Username || id,
-          username: currentUser?.Username || id,
-          color: currentUser?.Color || currentUser?.color || "#2EC4B6",
-          profileEvent: currentUser?.ProfileEvent || "333",
-          profileScramble: currentUser?.ProfileScramble || "",
-          isYou: true,
-        };
-      }
-      const profile = profilesById?.[id] || null;
-      return {
-        id,
-        name: profile?.Name || profile?.name || id,
-        username: profile?.Username || profile?.username || id,
-        color: profile?.Color || profile?.color || "#cccccc",
-        profileEvent: profile?.ProfileEvent || profile?.profileEvent || "333",
-        profileScramble: profile?.ProfileScramble || profile?.profileScramble || "",
-        isYou: false,
-      };
-    })
-    .filter(Boolean);
-
 const buildFeedEntryFromNotification = (payload, currentUser) => {
   const post = payload?.post;
   if (!post || !currentUser?.UserID) return null;
@@ -335,16 +306,6 @@ const buildFeedEntryFromNotification = (payload, currentUser) => {
     profileEvent: author?.profileEvent || currentUser.ProfileEvent || "333",
     profileScramble: author?.profileScramble || "",
   };
-};
-
-const getGroupAvatarGridConfig = (memberCount) => {
-  const count = Math.max(1, Math.min(Number(memberCount) || 0, 9));
-
-  if (count === 1) return { cols: 1, rows: 1, densityClass: "groupAvatarCluster--solo" };
-  if (count === 2) return { cols: 2, rows: 1, densityClass: "groupAvatarCluster--wide" };
-  if (count <= 4) return { cols: 2, rows: 2, densityClass: "groupAvatarCluster--quad" };
-  if (count <= 6) return { cols: 3, rows: 2, densityClass: "groupAvatarCluster--compact" };
-  return { cols: 3, rows: 3, densityClass: "groupAvatarCluster--dense" };
 };
 
 const parseSharedAoNPayload = (text) => {
@@ -569,8 +530,6 @@ function Social({
   const [activeTab, setActiveTab] = useState(0);
   const [feed, setFeed] = useState([]);
   const [selectedPost, setSelectedPost] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [suggestions, setSuggestions] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [selectedConversation, setSelectedConversation] = useState(null);
   const [messageInput, setMessageInput] = useState("");
@@ -583,9 +542,6 @@ function Social({
   const [joiningRoom, setJoiningRoom] = useState(false);
   const [joinRoomError, setJoinRoomError] = useState("");
   const [friendDirectory, setFriendDirectory] = useState([]);
-
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchInputRef = useRef(null);
 
   const [sharedStatsPopoverPos, setSharedStatsPopoverPos] = useState(null);
   const openSharedStatsPopover = (e) => {
@@ -2158,34 +2114,6 @@ function Social({
     [currentEvent, loadSharedSession, upsertConversation, user?.ProfileEvent, user?.UserID, user?.Username, user?.Name]
   );
 
-  useEffect(() => {
-    const fetchSuggestion = async () => {
-      if (!searchTerm) {
-        setSuggestions([]);
-        return;
-      }
-      try {
-        const prof = await getUser(searchTerm);
-        if (prof) {
-          const id = prof.PK?.split("#")[1];
-          setSuggestions([{ id, name: prof.Name || prof.name }]);
-        } else {
-          setSuggestions([]);
-        }
-      } catch {
-        setSuggestions([]);
-      }
-    };
-    fetchSuggestion();
-  }, [searchTerm]);
-
-  const handleSearchSelect = (id) => {
-    setSearchTerm("");
-    setSuggestions([]);
-    setSearchOpen(false);
-    navigate(`/profile/${id}`);
-  };
-
   const sortedConversations = [...conversations].sort((a, b) => {
     const aTime = new Date(
       a.lastMessageAt || a.messages?.[a.messages.length - 1]?.timestamp || 0
@@ -2397,6 +2325,9 @@ function Social({
       });
     } catch (err) {
       console.error("Failed to send message:", err);
+      // Give the text back, and say why when the other person limits messages.
+      setMessageInput((current) => current || text);
+      if (err?.code === "MESSAGES_PRIVATE") window.alert(err.message);
     }
   };
 
@@ -2681,7 +2612,6 @@ function Social({
   };
 
   const renderConversationTile = (conv) => {
-      const groupGrid = getGroupAvatarGridConfig((conv.memberProfiles || []).length);
       const isSelectedConv =
         selectedConversation?.conversationID === conv.conversationID;
 
@@ -2699,62 +2629,7 @@ function Social({
           }}
         >
           <div className="avatarContainer">
-            <div
-              className={`profilePicturePost ${
-                conv.type === "GROUP" ? "profilePicturePost--group" : ""
-              }`}
-              style={
-                conv.type === "GROUP"
-                  ? undefined
-                  : { borderColor: conv.color || "#2EC4B6" }
-              }
-            >
-              {conv.type === "GROUP" ? (
-                <div
-                  className={`groupAvatarCluster ${groupGrid.densityClass}`}
-                  style={{
-                    "--group-grid-cols": groupGrid.cols,
-                    "--group-grid-rows": groupGrid.rows,
-                  }}
-                >
-                  {(conv.memberProfiles || []).slice(0, 9).map((member, idx) => (
-                    <div
-                      key={`${conv.conversationID}-${member.id}-${idx}`}
-                      className="groupAvatarMini"
-                      style={{ borderColor: member.color || "#cccccc" }}
-                    >
-                      <div
-                        className={`groupAvatarMiniCube postNameCube postNameCube--${(
-                          member.profileEvent || "333"
-                        ).toLowerCase()}`}
-                      >
-                        <PuzzleSVG
-                          event={member.profileEvent || "333"}
-                          scramble={member.profileScramble || ""}
-                          isMusicPlayer={false}
-                          isTimerCube={false}
-                          isNameTagCube={true}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div
-                  className={`postNameCube postNameCube--${(
-                    conv.profileEvent || "333"
-                  ).toLowerCase()}`}
-                >
-                  <PuzzleSVG
-                    event={conv.profileEvent || "333"}
-                    scramble={conv.profileScramble || ""}
-                    isMusicPlayer={false}
-                    isTimerCube={false}
-                    isNameTagCube={true}
-                  />
-                </div>
-              )}
-            </div>
+            <ConversationAvatar conversation={conv} />
             <div className="avatarName">{conv.name}</div>
           </div>
         </button>
@@ -3069,36 +2944,13 @@ function Social({
           </div>
         )}
 
-        <div
-          className={`searchContainer ${searchOpen ? "open" : ""}`}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) {
-              setSearchOpen(false);
-            }
-          }}
-        >
+        <div className="searchContainer">
           <div className="searchRow">
-            <input
-              ref={searchInputRef}
-              type="text"
-              placeholder="Search user..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                suggestions.length &&
-                handleSearchSelect(suggestions[0].id)
-              }
-            />
-
             <button
               className="searchIconButton"
-              onClick={() => {
-                setSearchOpen(true);
-                setTimeout(() => searchInputRef.current?.focus(), 0);
-              }}
-              aria-label="Search users"
-              title="Search"
+              onClick={() => navigate("/search")}
+              aria-label="Search people and groups"
+              title="Search people and groups"
               type="button"
             >
               <img className="tabIcon" src={SearchIcon} alt="" />
@@ -3110,8 +2962,8 @@ function Social({
               type="button"
               className="searchActionButton"
               onClick={() => setShowCreateGroupModal(true)}
-              aria-label="Create group"
-              title="New group"
+              aria-label="New group chat"
+              title="New group chat"
               disabled={activeTab !== 1}
             >
               <span className="searchActionPlus">+</span>
@@ -3128,22 +2980,6 @@ function Social({
               <span className="searchActionJoin">Join</span>
             </button>
           </div>
-
-          {searchOpen && suggestions.length > 0 && (
-            <ul className="suggestionsList">
-              {suggestions.map((s) => (
-                <li
-                  key={s.id}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleSearchSelect(s.id);
-                  }}
-                >
-                  {s.name} ({s.id})
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </div>
 

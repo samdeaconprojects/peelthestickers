@@ -175,7 +175,9 @@ async function request(method, path, body, { gzip = false } = {}) {
         reportNetworkSuccess();
       }
 
-      const msg = data?.error || data?.text || `${method} ${path} failed (${res.status})`;
+      // An HTML body is a server's or proxy's own error page, not a message to show.
+      const text = /^\s*</.test(data?.text || "") ? "" : data?.text;
+      const msg = data?.error || text || `The server couldn't do that (error ${res.status}).`;
       const err = new Error(msg);
       err.__apiLogged = true;
       err.status = res.status;

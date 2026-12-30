@@ -8,6 +8,7 @@ const {
   buildViewerAccess,
   sanitizeProfileForViewer,
   normalizePrivacy,
+  toPersonCard,
 } = require("./visibility");
 
 function profile(id, extra = {}) {
@@ -32,6 +33,12 @@ test("relationship: self, friend, follower, public", () => {
 test("defaults: profile page public, full stats only for people shared with", () => {
   const owner = profile("alice");
   assert.deepStrictEqual(normalizePrivacy(undefined), {
+    search: "public",
+    messages: "public",
+    comments: "public",
+    groups: "followers",
+    wcaID: "public",
+    cubes: "public",
     profileStats: "public",
     posts: "public",
     friendsList: "public",
@@ -139,4 +146,51 @@ test("stat lists: visitors only get lists marked visible", () => {
 
   const forOwner = sanitizeProfileForViewer(owner, "alice", owner);
   assert.strictEqual(forOwner.StatLists.length, 3);
+});
+
+test("search has its own switch: a private account stays findable unless it opts out", () => {
+  const hidden = profile("alice", { Privacy: { Version: 2, search: "private" } });
+  assert.strictEqual(canView("search", "public", hidden), false);
+  assert.strictEqual(canView("search", "friend", hidden), false);
+
+  const priv = profile("alice", { PrivateAccount: true });
+  assert.strictEqual(canView("search", "public", priv), true);
+  assert.strictEqual(canView("messages", "public", priv), false);
+  assert.strictEqual(canView("wcaID", "public", priv), false);
+});
+
+test("sanitize hides WCA ID, cubes and account bookkeeping", () => {
+  const owner = profile("alice", {
+    Privacy: { Version: 2, wcaID: "followers", cubes: "private" },
+    WCAID: "2020ABCD01",
+    CubeCollection: ["GAN 12"],
+    TagCatalog: { Global: { CubeModel: ["GAN 12"] } },
+    IsPaid: true,
+    ImportSolveCount: 9,
+    LastPostAt: "2026-12-01",
+  });
+  const stranger = sanitizeProfileForViewer(owner, "dave", profile("dave"));
+  assert.strictEqual(stranger.WCAID, "");
+  assert.deepStrictEqual(stranger.CubeCollection, []);
+  for (const field of ["TagCatalog", "IsPaid", "ImportSolveCount", "LastPostAt"]) {
+    assert.ok(!(field in stranger), field);
+  }
+  const follower = sanitizeProfileForViewer(owner, "bob", profile("bob", { Friends: ["alice"] }));
+  assert.strictEqual(follower.WCAID, "2020ABCD01");
+  assert.strictEqual(sanitizeProfileForViewer(owner, "alice", owner).IsPaid, true);
+});
+
+test("person cards carry only the named fields", () => {
+  const owner = profile("alice", { Name: "Alice", WCAID: "2020ABCD01", Settings: {}, Friends: ["x"] });
+  assert.deepStrictEqual(Object.keys(toPersonCard(owner, "dave", profile("dave"))).sort(), [
+    "Color",
+    "FollowRequested",
+    "Name",
+    "PrivateAccount",
+    "ProfileEvent",
+    "ProfileScramble",
+    "Relationship",
+    "UserID",
+    "Username",
+  ]);
 });

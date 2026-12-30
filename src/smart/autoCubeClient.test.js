@@ -24,6 +24,13 @@ describe("brandForDeviceName", () => {
     expect(brandForDeviceName("MHC-1")).toBe("moyu");
   });
 
+  test("QiYi names", () => {
+    expect(brandForDeviceName("QY-QYSC-S-A0E6       ")).toBe("qiyi");
+    expect(brandForDeviceName("XMD-TornadoV4-i-034C ")).toBe("qiyi");
+    // A timer, not a cube.
+    expect(brandForDeviceName("QY-Timer-01AB")).toBe(null);
+  });
+
   test("unknown", () => {
     expect(brandForDeviceName("Headphones")).toBe(null);
     expect(brandForDeviceName(undefined)).toBe(null);
@@ -33,7 +40,7 @@ describe("brandForDeviceName", () => {
 test("the picker lists every brand and asks for every brand's services", () => {
   const o = pickerOptions();
   const prefixes = o.filters.map((f) => f.namePrefix);
-  expect(prefixes).toEqual(expect.arrayContaining(["GAN", "MG", "AiCube", "WCU_", "MY32", "MY33", "MHC"]));
+  expect(prefixes).toEqual(expect.arrayContaining(["GAN", "MG", "AiCube", "WCU_", "MY32", "MY33", "MHC", "QY-QYSC", "XMD-TornadoV4-i"]));
   expect(o.optionalServices.length).toBeGreaterThanOrEqual(4);
   expect(new Set(o.optionalManufacturerData).size).toBe(o.optionalManufacturerData.length);
 });

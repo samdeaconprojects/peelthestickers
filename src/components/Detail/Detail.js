@@ -28,7 +28,7 @@ const TOP_ORIGIN_PUZZLES = new Set(["CLOCK", "MEGAMINX", "PYRAMINX", "SKEWB", "S
 // Drawn wider than the phone layout's standard 120px puzzle column.
 const WIDE_PUZZLES = new Set(["555", "666", "777", "CLOCK", "MEGAMINX"]);
 
-const getPuzzleBoxClass = (event) =>
+export const getPuzzleBoxClass = (event) =>
   [
     "detailCube",
     TOP_ORIGIN_PUZZLES.has(event) ? "detailCube--topOrigin" : "",

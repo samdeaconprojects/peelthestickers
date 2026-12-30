@@ -32,6 +32,10 @@ import { algTagsFromSplits, withSplits } from "./smart/recon/splits";
 import Scramble from "./components/Scramble/Scramble";
 import PuzzleSVG from "./components/PuzzleSVGs/PuzzleSVG";
 import SignInPopup from "./components/SignInPopup/SignInPopup";
+import SearchPage from "./components/Groups/SearchPage";
+import GroupPage from "./components/Groups/GroupPage";
+import GroupCompPage from "./components/Groups/GroupCompPage";
+import { createClubPost, getMyClubs } from "./services/clubs";
 import { PrivacyPage, TermsPage } from "./components/Legal/Legal";
 import AdminMetricsPage from "./components/Admin/AdminMetricsPage";
 import EmailBanner from "./components/Account/EmailBanner";
@@ -43,6 +47,7 @@ import {
 import NameTag from "./components/Profile/NameTag";
 import Detail from "./components/Detail/Detail";
 import SharePostModal from "./components/Social/SharePostModal";
+import { buildConversationMembers, MAX_AVATAR_MEMBERS } from "./components/Social/ConversationAvatar";
 import SaveToProfileModal from "./components/Profile/SaveToProfileModal";
 import {
   PROFILE_MAIN_LIST_ID,
@@ -1765,7 +1770,9 @@ function App() {
     location.pathname === "/social" ||
     location.pathname === "/profile" ||
     location.pathname.startsWith("/profile/") ||
-    location.pathname.startsWith("/competition/");
+    location.pathname.startsWith("/competition/") ||
+    location.pathname === "/search" ||
+    location.pathname.startsWith("/groups/");
   const setPlayerBarVisible = isLegalPage ? setLegalPlayerBarOpen : setShowPlayerBar;
   const [navPrefs, setNavPrefs] = useState(DEFAULT_NAV_PREFS);
   const [showDetail, setShowDetail] = useState(false);
@@ -1933,7 +1940,13 @@ function App() {
   // down to 900px); narrower screens keep both below.
   const canPlaceBesideTimer = useMediaQuery("(min-width: 900px)");
   // Phones (and phone-width windows) drop the player bar entirely; pages get the full height.
-  const playerBarSuppressed = useMediaQuery(HIDE_PLAYER_BAR_QUERY);
+  // A group competition has its own timer, so the bar's must not run as well.
+  const isGroupCompPage = /^\/groups\/[^/]+\/compete\//.test(location.pathname);
+  const playerBarHasNoRoom = useMediaQuery(HIDE_PLAYER_BAR_QUERY);
+  const playerBarSuppressed = playerBarHasNoRoom || isGroupCompPage;
+  // The same small screens leave the averages table off unless Settings turns it on.
+  const showHomeAveragesBelow =
+    !playerBarHasNoRoom || settings?.homeAveragesOnSmallScreens === true;
   // Narrower than this the scramble reaches into the space the icon row needs.
   const canFitHomeTopNav = useMediaQuery("(min-width: 1081px)");
   const homeLeftOfTimer = canPlaceBesideTimer ? settings?.homeLeftOfTimer || "none" : "none";
@@ -3183,6 +3196,23 @@ function App() {
       scheduleSyncFlush();
     },
     [scheduleSyncFlush]
+  );
+
+  // Solves saved from a group competition reach the lists and stats here the
+  // same way ones from another device do. op: "add" | "update".
+  const handleGroupCompSolve = useCallback(
+    (op, res) => {
+      const item = res?.item;
+      if (!item) return;
+      handleSyncEvent({
+        type: "solves.changed",
+        op,
+        scopes: [{ event: item.Event, sessionID: item.SessionID }],
+        items: [item],
+        sessionStats: res.sessionStats || null,
+      });
+    },
+    [handleSyncEvent]
   );
 
   // Catch up after sleep / a backgrounded tab / a dropped stream (at most every 5s).
@@ -5904,10 +5934,26 @@ function App() {
         targetType: "feed",
         availableConversations: [],
         selectedConversationID: "",
+        availableGroups: [],
+        groupsStatus: "loading",
+        selectedGroupID: "",
         isSubmitting: false,
         isLoadingDestinations: true,
         error: "",
       });
+
+      getMyClubs()
+        .then((availableGroups) =>
+          setShareComposer((prev) =>
+            prev.isOpen && prev.post === post ? { ...prev, availableGroups, groupsStatus: "ready" } : prev
+          )
+        )
+        .catch((err) => {
+          console.warn("Failed to load your groups for share composer", err);
+          setShareComposer((prev) =>
+            prev.isOpen && prev.post === post ? { ...prev, groupsStatus: "failed" } : prev
+          );
+        });
 
       Promise.all([
         getConversations(user.UserID, 200).catch((err) => {
@@ -5918,24 +5964,27 @@ function App() {
           console.warn("Failed to load groups for share composer", err);
           return [];
         }),
-        getProfiles(Array.isArray(user.Friends) ? user.Friends : [])
-          .then((byID) => Object.entries(byID))
-          .catch((err) => {
-            console.warn("Failed to load friend profiles for share composer", err);
-            return [];
-          }),
       ])
-        .then(([conversations, groups, friendProfiles]) => {
+        // Everyone whose name or picture the list shows, friend or not.
+        .then(async ([conversations, groups]) => {
+          const ids = [
+            ...(Array.isArray(user.Friends) ? user.Friends : []),
+            ...conversations.flatMap((conversation) => [
+              conversation?.OtherUserID,
+              ...(conversation?.MemberIDs || []).slice(0, MAX_AVATAR_MEMBERS),
+            ]),
+          ].filter((id) => id !== user.UserID);
+          const profilesByID = await getProfiles(ids).catch((err) => {
+            console.warn("Failed to load profiles for share composer", err);
+            return {};
+          });
+          return [conversations, groups, profilesByID];
+        })
+        .then(([conversations, groups, profilesByID]) => {
           const groupsByConversationID = Object.fromEntries(
             (Array.isArray(groups) ? groups : [])
               .map((group) => [String(group?.ConversationID || "").trim(), group])
               .filter(([conversationID]) => conversationID)
-          );
-
-          const friendProfilesByID = Object.fromEntries(
-            (Array.isArray(friendProfiles) ? friendProfiles : []).filter(
-              (entry) => Array.isArray(entry) && entry[0]
-            )
           );
 
           const conversationOptions = [];
@@ -5948,7 +5997,7 @@ function App() {
             const conversationType = String(conversation?.ConversationType || "DM").toUpperCase();
             const otherUserID = String(conversation?.OtherUserID || "").trim();
             const group = groupsByConversationID[conversationID] || null;
-            const friendProfile = friendProfilesByID[otherUserID] || null;
+            const friendProfile = profilesByID[otherUserID] || null;
             const baseName =
               conversationType === "GROUP"
                 ? group?.Name ||
@@ -5962,8 +6011,17 @@ function App() {
                   conversationID;
 
             conversationOptions.push({
+              ...(conversationType === "GROUP"
+                ? {
+                    memberProfiles: buildConversationMembers(
+                      (conversation?.MemberIDs || []).slice(0, MAX_AVATAR_MEMBERS),
+                      profilesByID,
+                      user
+                    ),
+                  }
+                : buildConversationMembers([otherUserID], profilesByID, user)[0]),
               conversationID,
-              label: `${baseName}${conversationType === "GROUP" ? " (Group)" : ""}`,
+              label: baseName,
               type: conversationType,
             });
             seen.add(conversationID);
@@ -5972,12 +6030,8 @@ function App() {
           (Array.isArray(user.Friends) ? user.Friends : []).forEach((friendID) => {
             const conversationID = buildLegacyDmConversationID(user.UserID, friendID);
             if (!conversationID || seen.has(conversationID)) return;
-            const friendProfile = friendProfilesByID[friendID] || null;
-            conversationOptions.push({
-              conversationID,
-              label: friendProfile?.Name || friendProfile?.name || friendID,
-              type: "DM",
-            });
+            const friend = buildConversationMembers([friendID], profilesByID, user)[0];
+            conversationOptions.push({ ...friend, conversationID, label: friend.name, type: "DM" });
             seen.add(conversationID);
           });
 
@@ -6197,13 +6251,18 @@ function App() {
   };
 
   const handleConfirmShareComposer = async () => {
-    if (!shareComposer.post || shareComposer.isSubmitting || shareComposer.isLoadingDestinations) return;
+    if (!shareComposer.post || shareComposer.isSubmitting) return;
 
     if (shareComposer.targetType === "message" && !shareComposer.selectedConversationID) {
       setShareComposer((prev) => ({
         ...prev,
         error: "Choose a conversation to share to.",
       }));
+      return;
+    }
+
+    if (shareComposer.targetType === "group" && !shareComposer.selectedGroupID) {
+      setShareComposer((prev) => ({ ...prev, error: "Choose a group to share to." }));
       return;
     }
 
@@ -6220,6 +6279,16 @@ function App() {
           conversationID: shareComposer.selectedConversationID,
           note: shareComposer.caption.trim(),
         });
+      } else if (shareComposer.targetType === "group") {
+        const { event, solveList, statShare } = shareComposer.post;
+        await runDb("Sharing to group", () =>
+          createClubPost(shareComposer.selectedGroupID, {
+            note: shareComposer.caption.trim(),
+            event,
+            solveList,
+            statShare,
+          })
+        );
       } else {
         await publishPost({
           ...shareComposer.post,
@@ -8365,6 +8434,8 @@ function App() {
                         user={user}
                         handleSignIn={handleShowSignInPopup}
                       />
+                      {/* Timer portals the Bluetooth connect controls in here. */}
+                      <div id="pts-connect-slot" className="home-connect-slot" />
                     </div>
 
                     <div className="scrambleRelayContainer">
@@ -8855,7 +8926,7 @@ function App() {
                           showHomeSidePanel ? " home-stepbar-slot--float" : ""
                         }`}
                       />
-                      {homeLeftOfTimer !== "averages" ? (
+                      {homeLeftOfTimer !== "averages" && showHomeAveragesBelow ? (
                         <AveragesDisplay
                           currentSolves={currentSolves}
                           overallSessionStats={currentSessionStatsForEvent}
@@ -9062,6 +9133,37 @@ function App() {
                   />
                 ) : (
                   renderSignedOutScreen("Social")
+                )
+              }
+            />
+
+            <Route
+              path="/search"
+              element={
+                isSignedIn ? (
+                  <SearchPage
+                    setUser={setUser}
+                    onOpenSettings={(section) => {
+                      setSettingsInitialSection(section);
+                      setShowSettingsPopup(true);
+                    }}
+                  />
+                ) : (
+                  renderSignedOutScreen("Search")
+                )
+              }
+            />
+            <Route
+              path="/groups/:groupID"
+              element={isSignedIn ? <GroupPage setUser={setUser} /> : renderSignedOutScreen("Groups")}
+            />
+            <Route
+              path="/groups/:groupID/compete/:compID"
+              element={
+                isSignedIn ? (
+                  <GroupCompPage user={user} onSolveSaved={handleGroupCompSolve} />
+                ) : (
+                  renderSignedOutScreen("Groups")
                 )
               }
             />
@@ -9555,7 +9657,8 @@ function App() {
 
       <SharePostModal
         isOpen={shareComposer.isOpen}
-        title="Share Post"
+        post={shareComposer.post}
+        profileColor={user?.Color || user?.color || "#2EC4B6"}
         caption={shareComposer.caption}
         targetType={shareComposer.targetType}
         onTargetTypeChange={(targetType) =>
@@ -9573,6 +9676,12 @@ function App() {
             selectedConversationID,
             error: "",
           }))
+        }
+        availableGroups={shareComposer.availableGroups}
+        groupsStatus={shareComposer.groupsStatus}
+        selectedGroupID={shareComposer.selectedGroupID}
+        onSelectedGroupChange={(selectedGroupID) =>
+          setShareComposer((prev) => ({ ...prev, selectedGroupID, error: "" }))
         }
         onCaptionChange={(caption) =>
           setShareComposer((prev) => ({

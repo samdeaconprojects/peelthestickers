@@ -36,7 +36,8 @@ function StatShareCanvas({ statShare, shareColor = "" }) {
     );
   }
 
-  if (cardKey === "summary-current") {
+  // Also the "summary-compare-primary-current" style keys from comparing two sessions.
+  if (/^summary-(.+-)?current$/.test(cardKey)) {
     return (
       <div className="stats-item stats-item--header sharedStatExact sharedStatExact--header">
         <StatsSummaryCurrent {...summaryProps} />
@@ -44,7 +45,7 @@ function StatShareCanvas({ statShare, shareColor = "" }) {
     );
   }
 
-  if (cardKey === "summary-overall") {
+  if (/^summary-(.+-)?overall$/.test(cardKey)) {
     return (
       <div className="stats-item stats-item--header sharedStatExact sharedStatExact--header">
         <StatsSummaryOverall {...summaryProps} />

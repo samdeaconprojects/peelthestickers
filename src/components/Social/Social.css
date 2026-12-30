@@ -32,28 +32,6 @@
   padding-top: 2px;
 }
 
-.suggestionsList {
-  position: absolute;
-  top: 48px;
-  background: #1a1a1a;
-  border: 1px solid #696767;
-  width: 100%;
-  z-index: 2;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  color: white;
-}
-
-.suggestionsList li {
-  padding: 8px;
-  cursor: pointer;
-}
-
-.suggestionsList li:hover {
-  background-color: #333;
-}
-
 /* ---------- Icon Tabs ---------- */
 
 .tabContainer {
@@ -671,12 +649,27 @@
 .postNameCube--666 { --as: 2.25; --ax: -17px; --ay: -2px; }
 .postNameCube--777 { --as: 2.25; --ax: -17px; --ay: -2px; }
 
-.postNameCube--skewb { --as: 0.84; --ax: 17px; --ay: 27px; }
-.postNameCube--clock { --as: 0.58; --ax: 6px; --ay: 10px; }
-.postNameCube--sq1 { --as: 0.70; --ax: 0px; --ay: 2px; }
+/* Other puzzles draw at their own size. --fit / --fx / --fy place them in the
+   86px picture; group pictures shrink the same numbers (--mini, below). */
+.postNameCube--skewb { --fit: 0.72; --fx: 0px; --fy: 1px; }
+.postNameCube--clock { --fit: 0.58; --fx: 6px; --fy: 10px; }
+.postNameCube--sq1 { --fit: 0.70; --fx: 0px; --fy: 2px; }
+.postNameCube--pyraminx { --fit: 0.66; --fx: 0px; --fy: 2px; }
+.postNameCube--megaminx { --fit: 0.50; --fx: 0px; --fy: 2px; }
+.postNameCube--fto { --fit: 0.84; --fx: 0px; --fy: 0px; }
 
-.postNameCube--pyraminx { --as: 0.66; --ax: 0px; --ay: 2px; }
-.postNameCube--megaminx { --as: 0.50; --ax: 0px; --ay: 2px; }
+.postNameCube:is(
+  .postNameCube--skewb,
+  .postNameCube--clock,
+  .postNameCube--sq1,
+  .postNameCube--pyraminx,
+  .postNameCube--megaminx,
+  .postNameCube--fto
+) {
+  --as: var(--fit);
+  --ax: var(--fx);
+  --ay: var(--fy);
+}
 
 .avatarName {
   font-size: 13px;
@@ -782,6 +775,27 @@
   --as: 0.62;
   --ax: -4px;
   --ay: 0px;
+}
+
+/* Each member's tile over the full 86px picture. */
+.groupAvatarMini { --mini: 0.3; }
+.groupAvatarCluster--solo .groupAvatarMini { --mini: 0.88; }
+.groupAvatarCluster--wide .groupAvatarMini,
+.groupAvatarCluster--quad .groupAvatarMini { --mini: 0.42; }
+.groupAvatarCluster--compact .groupAvatarMini,
+.groupAvatarCluster--dense .groupAvatarMini { --mini: 0.27; }
+
+.groupAvatarMini .groupAvatarMiniCube:is(
+  .postNameCube--skewb,
+  .postNameCube--clock,
+  .postNameCube--sq1,
+  .postNameCube--pyraminx,
+  .postNameCube--megaminx,
+  .postNameCube--fto
+) {
+  --as: calc(var(--fit) * var(--mini));
+  --ax: calc(var(--fx) * var(--mini));
+  --ay: calc(var(--fy) * var(--mini));
 }
 
 .groupThreadMeta {
@@ -1069,7 +1083,6 @@
   padding: 20px;
 }
 
-/* --- FIX: keep search anchored to the top-right even when collapsed --- */
 .searchContainer {
   position: relative;
   display: flex;
@@ -1152,48 +1165,6 @@
   padding: 0;
   cursor: pointer;
   z-index: 3;
-}
-
-/* input expands LEFT from the icon */
-.searchContainer input {
-  order: -1;
-  width: 0;
-  opacity: 0;
-  padding: 0;
-  margin-right: 10px;
-  pointer-events: none;
-  font-size: 16pt;
-  background-color: transparent;
-  border-radius: 8px;
-  border: 2px solid #B4B4B4;
-  height: 34px;
-  color: white;
-  transition:
-    width 0.01s ease,
-    opacity 0.15s ease,
-    padding 0.15s ease,
-    margin-right 0.15s ease;
-}
-
-/* expanded when open */
-.searchContainer.open input {
-  width: min(320px, 28vw);
-  max-width: 320px;
-  opacity: 1;
-  padding: 0 10px;
-  pointer-events: auto;
-  margin-right: 10px;
-}
-
-/* suggestions should align under the input (not under the icon) */
-.searchContainer .suggestionsList {
-  position: absolute;
-  top: 48px;
-  right: 0;
-  width: min(320px, 28vw);
-  background: #1a1a1a;
-  border: 1px solid #ccc;
-  z-index: 2;
 }
 
 .groupThreadMembersButton {

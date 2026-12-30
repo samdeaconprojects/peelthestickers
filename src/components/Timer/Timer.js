@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import './Timer.css';
 import { useSettings } from '../../contexts/SettingsContext';
 import { useGanTimer } from '../../contexts/GanTimerContext';
-import useMediaQuery from '../../hooks/useMediaQuery';
+import useMediaQuery, { useIsMobileLayout } from '../../hooks/useMediaQuery';
 import { setTimerBusy } from '../../utils/timerActivity';
 
 import { createSmartCubeClient } from '../../smart/createSmartCubeClient';
@@ -12,12 +12,14 @@ import { getSmartCubeProviderLabel } from '../../smart/smartCubeProviderMeta';
 import SolveStepBar, { STEP_BAR_SLOT_ID } from './SolveStepBar';
 import ResetIcon from '../../assets/Flip.svg';
 import { SOLVED as SOLVED_FACELETS, applyAlg as applyAlgToFacelets, applyMove as applyMoveToFacelets, isSolved as isFaceletStateSolved } from '../../smart/recon/cube3';
-import { bluetoothUnavailableReason } from '../../smart/bluetoothSupport';
+import { bluetoothUnavailableReason, isPickerCancelled } from '../../smart/bluetoothSupport';
+import { getTimerDevice } from '../../smart/timerDevices';
 import { createScrambleGuide } from '../../smart/scrambleGuide';
 import { buildSmartRecord, recordElapsedMs } from '../../smart/recon/solveRecord';
 
 const SmartCube3D = React.lazy(() => import('../SmartCube3D/SmartCube3D'));
 const SMART_CUBE_HUD_SLOT_ID = 'pts-smartcube-hud-slot';
+const CONNECT_SLOT_ID = 'pts-connect-slot';
 // After 2020 and not in the future: a real date, not a page- or cube-relative clock.
 const isWallClock = (ts) =>
   Number.isFinite(ts) && ts > 1577836800000 && ts < Date.now() + 86400000;
@@ -260,6 +262,7 @@ function Timer({
     ganConnecting,
     ganReady,
     ganDot,
+    ganNotice,
     timerOn: ganTimerOn,
     elapsedTime: ganElapsedTime,
     lastTime: ganLastTime,
@@ -289,9 +292,11 @@ function Timer({
   const prefersTouch = useMediaQuery('(pointer: coarse)');
 
   // -------------------------
-  // GAN TIMER
+  // PHYSICAL TIMER (GAN, QiYi, Stackmat), run by GanTimerContext
   // -------------------------
-  const isGanMode = settings?.timerInput === 'GAN Bluetooth';
+  const timerDevice = getTimerDevice(settings?.timerInput);
+  const isDeviceMode = !!timerDevice;
+  const timerDeviceLabel = timerDevice?.label || 'Timer';
 
   // -------------------------
   // SMART CUBE
@@ -413,7 +418,7 @@ function Timer({
   }, [settings.inspectionBeeps]);
 
   useEffect(() => {
-    if (isGanMode) {
+    if (isDeviceMode) {
       syncLatestSolve(latestSolve);
       return;
     }
@@ -427,7 +432,7 @@ function Timer({
     lastSyncedSolveSignatureRef.current = signature;
     setLastTime(timeMs);
     setLastPenalty(penalty);
-  }, [isGanMode, isInspecting, latestSolve, syncLatestSolve, timerOn]);
+  }, [isDeviceMode, isInspecting, latestSolve, syncLatestSolve, timerOn]);
 
   useEffect(() => {
     registerAddTimeHandler(addTimeRef.current);
@@ -1217,7 +1222,9 @@ function Timer({
     } catch (e) {
       console.error('Smart cube connect failed:', e);
       setCubeConnected(false);
-      setCubeDot('error');
+      const cancelled = isPickerCancelled(e);
+      setCubeDot(cancelled ? 'disconnected' : 'error');
+      setBluetoothNotice(cancelled ? '' : e?.message || "Couldn't connect to the cube.");
     } finally {
       setCubeConnecting(false);
     }
@@ -1334,7 +1341,7 @@ function Timer({
       return;
     }
 
-    if (isGanMode || isCubeMode) return;
+    if (isDeviceMode || isCubeMode) return;
 
     if (settings.timerInput === 'Keyboard') {
       if (event.code === 'Space') {
@@ -1393,7 +1400,7 @@ function Timer({
 
     if (isTyping) return;
 
-    if (isGanMode || isCubeMode) return;
+    if (isDeviceMode || isCubeMode) return;
     if (settings.timerInput !== 'Keyboard') return;
 
     if (event.code === 'Space') {
@@ -1448,7 +1455,7 @@ function Timer({
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('keyup', handleKeyUp);
     };
-  }, [settings.timerInput, manualTime, timerOn, isInspecting, settings.inspectionEnabled, isSpacebarHeld, canStart, isGanMode, isCubeMode]);
+  }, [settings.timerInput, manualTime, timerOn, isInspecting, settings.inspectionEnabled, isSpacebarHeld, canStart, isDeviceMode, isCubeMode]);
 
   // -------------------------
   // Touch timing (phones / tablets) — mirrors the spacebar:
@@ -1470,7 +1477,7 @@ function Timer({
 
   touchHandlersRef.current = {
     start(event) {
-      if (inPlayerBar || isGanMode || isCubeMode || settings.timerInput !== 'Keyboard') return;
+      if (inPlayerBar || isDeviceMode || isCubeMode || settings.timerInput !== 'Keyboard') return;
 
       if (timerOn) {
         // Any touch stops a running solve; swallow it so nothing underneath gets tapped.
@@ -1596,7 +1603,7 @@ function Timer({
     return `${remainingSecs}`;
   };
 
-  const effectiveTimerOn = isGanMode ? ganTimerOn : timerOn;
+  const effectiveTimerOn = isDeviceMode ? ganTimerOn : timerOn;
 
   // Let background updates (e.g. solves synced from another device) wait until idle.
   const timerBusy = !inPlayerBar && (effectiveTimerOn || isInspecting || isSpacebarHeld);
@@ -1625,9 +1632,9 @@ function Timer({
     const el = showStepBar ? document.getElementById(STEP_BAR_SLOT_ID) : null;
     if (el !== stepBarSlot) setStepBarSlot(el);
   });
-  const effectiveElapsedTime = isGanMode ? ganElapsedTime : elapsedTime;
-  const effectiveLastTime = isGanMode ? ganLastTime : lastTime;
-  const effectiveLastPenalty = isGanMode ? ganLastPenalty : lastPenalty;
+  const effectiveElapsedTime = isDeviceMode ? ganElapsedTime : elapsedTime;
+  const effectiveLastTime = isDeviceMode ? ganLastTime : lastTime;
+  const effectiveLastPenalty = isDeviceMode ? ganLastPenalty : lastPenalty;
 
   const formatTime = () => {
     if (isInspecting) return formatInspection();
@@ -1667,7 +1674,7 @@ function Timer({
     : { opacity: 0.35, transition: "opacity 120ms linear" };
 
   const ganGreenStyle =
-    isGanMode && ganConnected && ganReady && !effectiveTimerOn
+    isDeviceMode && ganConnected && ganReady && !effectiveTimerOn
       ? { color: "#2EC4B6", transition: "color 120ms linear" }
       : undefined;
 
@@ -1676,123 +1683,32 @@ function Timer({
       ? { color: "#2EC4B6", transition: "color 120ms linear" }
       : undefined;
 
-  const connectGanTimer = () => {
-    const unavailable = bluetoothUnavailableReason();
-    setBluetoothNotice(unavailable);
-    if (!unavailable) connectGan();
-  };
-
-  const showGanControls = isGanMode && !inPlayerBar;
+  const connectionNotice = isDeviceMode ? ganNotice : bluetoothNotice;
+  const showGanControls = isDeviceMode && !inPlayerBar;
   const showCubeControls = isCubeMode && !inPlayerBar;
 
   const showKeyboardOrGanOrCube =
-    settings.timerInput === 'Keyboard' || forceKeyboardView || isGanMode || isCubeMode;
+    settings.timerInput === 'Keyboard' || forceKeyboardView || isDeviceMode || isCubeMode;
 
-  // Keep the Bluetooth connect controls beside the timer digits, to their left and
-  // centred on them, so they take no height of their own. When something on the left
-  // (the averages / time list column, the screen edge) leaves no room there, they go
-  // back to the gap between the scramble and the digits; long scrambles (6x6/7x7)
-  // grow down into the timer area, so that spot is measured too.
-  const sideControlsRef = useRef(null);
-  const timerTextRef = useRef(null);
+  // The connect controls sit under the nametag (App renders the slot). Phones hide
+  // the nametag, so there they stay in the page flow above the digits.
+  const isPhoneLayout = useIsMobileLayout();
   const hasSideControls = showGanControls || showCubeControls;
-
+  const [connectSlot, setConnectSlot] = useState(null);
   useLayoutEffect(() => {
-    const controls = sideControlsRef.current;
-    const wrap = controls?.parentElement;
-    if (!hasSideControls || !controls || !wrap) return undefined;
-
-    const root = wrap.closest(".home-screen") || document;
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const timerEl = timerTextRef.current;
-        const scrambleEl = root.querySelector(".scramble-select-container .scramble-text");
-        if (!timerEl || !scrambleEl) {
-          controls.classList.remove("gan-side-controls--measured", "gan-side-controls--beside");
-          return;
-        }
-        const wrapRect = wrap.getBoundingClientRect();
-        const timerRect = timerEl.getBoundingClientRect();
-        const fontSize = parseFloat(getComputedStyle(timerEl).fontSize) || 0;
-        // Approximate top of the digit glyphs inside the line box (cap height ~0.72em).
-        const digitsTop = timerRect.top + Math.max(0, (timerRect.height - fontSize * 0.72) / 2);
-        const scrambleRect = scrambleEl.getBoundingClientRect();
-        const scrambleBottom = scrambleRect.bottom;
-        const h = controls.offsetHeight;
-        const w = controls.offsetWidth;
-
-        // The digits themselves (the element is wider than its text).
-        let textRect = timerRect;
-        try {
-          const range = document.createRange();
-          range.selectNodeContents(timerEl);
-          const r = range.getBoundingClientRect();
-          if (r.width > 0) textRect = r;
-        } catch (_) {
-          // keep the element's box
-        }
-        const rootRect = (root === document ? document.documentElement : root).getBoundingClientRect();
-        const sideEl = root.querySelector(".home-timer-side");
-        const sideRect = sideEl ? sideEl.getBoundingClientRect() : null;
-        const leftLimit = Math.max(
-          rootRect.left + 8,
-          sideRect && sideRect.width > 0 ? sideRect.right + 12 : -Infinity
-        );
-        // Room for the status dot, which hangs off the button's right side.
-        const gapX = Math.max(28, fontSize * 0.12);
-        const besideLeft = textRect.left - gapX - w;
-        const digitsMid = digitsTop + (fontSize * 0.72) / 2;
-        if (besideLeft >= leftLimit && digitsMid - h / 2 > scrambleBottom) {
-          controls.style.setProperty("--gan-controls-top", `${Math.round(digitsMid - h / 2 - wrapRect.top)}px`);
-          controls.style.setProperty("--gan-controls-left", `${Math.round(besideLeft - wrapRect.left)}px`);
-          controls.classList.add("gan-side-controls--measured", "gan-side-controls--beside");
-          return;
-        }
-        controls.classList.remove("gan-side-controls--beside");
-
-        const gap = 8;
-        let top = (scrambleBottom + digitsTop) / 2 - h / 2;
-        // Never above the scramble's bottom edge; if the gap is tight, hug the scramble.
-        top = Math.max(top, scrambleBottom + gap);
-        controls.style.setProperty("--gan-controls-top", `${Math.round(top - wrapRect.top)}px`);
-        controls.style.setProperty(
-          "--gan-controls-left",
-          // Line up with the scramble (centered on the page) rather than the timer text,
-          // which is deliberately nudged left by its margin-right.
-          `${Math.round(scrambleRect.left + scrambleRect.width / 2 - wrapRect.left)}px`
-        );
-        controls.classList.add("gan-side-controls--measured");
-      });
-    };
-
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(update) : null;
-    observer?.observe(wrap);
-    observer?.observe(controls);
-    if (timerTextRef.current) observer?.observe(timerTextRef.current);
-    const scrambleContainer = root.querySelector(".scramble-select-container");
-    if (scrambleContainer) observer?.observe(scrambleContainer);
-    const scrambleText = root.querySelector(".scramble-select-container .scramble-text");
-    if (scrambleText) observer?.observe(scrambleText);
-    window.addEventListener("resize", update);
-    update();
-
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-    };
+    const el =
+      hasSideControls && !isPhoneLayout ? document.getElementById(CONNECT_SLOT_ID) : null;
+    if (el !== connectSlot) setConnectSlot(el);
   });
 
   // Compact Bluetooth chip for the player bar: same connect/disconnect as the home
   // screen buttons, rendered into the bar's event line.
   let bluetoothChip = null;
-  if (inPlayerBar && bluetoothSlot && (isGanMode || isCubeMode)) {
-    const deviceLabel = isGanMode ? "GAN Timer" : smartCubeProviderLabel;
-    const dot = isGanMode ? ganDot : cubeDot;
-    const connected = isGanMode ? ganConnected : cubeConnected;
-    const connecting = isGanMode ? ganConnecting : cubeConnecting;
+  if (inPlayerBar && bluetoothSlot && (isDeviceMode || isCubeMode)) {
+    const deviceLabel = isDeviceMode ? timerDeviceLabel : smartCubeProviderLabel;
+    const dot = isDeviceMode ? ganDot : cubeDot;
+    const connected = isDeviceMode ? ganConnected : cubeConnected;
+    const connecting = isDeviceMode ? ganConnecting : cubeConnecting;
     const statusText = connected
       ? `${deviceLabel} connected — click to disconnect`
       : connecting
@@ -1802,7 +1718,7 @@ function Timer({
       : `Connect ${deviceLabel}`;
     const onChipClick = () => {
       if (connecting) return;
-      if (isGanMode) {
+      if (isDeviceMode) {
         if (connected) disconnectGan();
         else connectGan();
       } else if (connected) {
@@ -1840,99 +1756,103 @@ function Timer({
     );
   }
 
+  const connectControls = hasSideControls ? (
+    <div className="gan-side-controls">
+      {/* Physical timer controls */}
+      {showGanControls && (
+        <div className="gan-controls">
+          {!ganConnected ? (
+            <button
+              onClick={connectGan}
+              disabled={ganConnecting}
+              style={{ opacity: ganConnecting ? 0.6 : 1 }}
+            >
+              {ganConnecting ? "Connecting…" : `Connect ${timerDeviceLabel}`}
+            </button>
+          ) : (
+            <button onClick={disconnectGan}>Disconnect</button>
+          )}
+
+          <span
+            className={`gan-dot ${ganDot}`}
+            title={
+              ganDot === "connected" ? `${timerDeviceLabel} connected` :
+              ganDot === "connecting" ? (ganConnected ? "Waiting for a signal…" : "Connecting…") :
+              ganDot === "error" ? `${timerDeviceLabel} error` :
+              `${timerDeviceLabel} disconnected`
+            }
+          />
+        </div>
+      )}
+
+      {/* Smart Cube controls */}
+      {showCubeControls && (
+        <div className="gan-controls">
+          {!cubeConnected ? (
+            <button
+              onClick={connectCube}
+              disabled={cubeConnecting}
+              style={{ opacity: cubeConnecting ? 0.6 : 1 }}
+              title="GAN, MoYu and QiYi cubes are found automatically"
+            >
+              {cubeConnecting ? "Connecting…" : `Connect ${getSmartCubeProviderLabel(smartCubeProvider)}`}
+            </button>
+          ) : (
+            <>
+              <button onClick={disconnectCube}>Disconnect</button>
+              <button
+                className="gan-controls__iconBtn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  resetCubeToSolved();
+                }}
+                title="Reset to solved: if the cube is out of sync, solve it by hand, then press this"
+                aria-label="Reset cube to solved"
+              >
+                <img className="gan-controls__icon" src={ResetIcon} alt="" />
+              </button>
+            </>
+          )}
+
+          <span
+            className={`gan-dot ${cubeDot}`}
+            title={
+              cubeDot === "connected" ? `${smartCubeProviderLabel} connected` :
+              cubeDot === "connecting" ? `Connecting ${smartCubeProviderLabel}…` :
+              cubeDot === "error" ? `${smartCubeProviderLabel} error` :
+              `${smartCubeProviderLabel} disconnected`
+            }
+          />
+
+          {cubeFatalError && (
+            <div style={{ marginTop: 6, fontSize: 12, opacity: 0.85 }}>
+              {smartCubeProviderLabel} disconnected after an internal update error.
+              <button
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  setCubeFatalError(null);
+                  connectCube();
+                }}
+              >
+                Reconnect
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {connectionNotice && (
+        <div className="gan-side-controls__notice" role="status">{connectionNotice}</div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className={`timer-display ${compact ? "timer-display--compact" : ""} ${inPlayerBar ? "timer-display--playerbar" : ""}`}>
       {bluetoothChip}
       {showKeyboardOrGanOrCube ? (
         <div className={`timer-center-wrap ${inPlayerBar ? "timer-center-wrap--playerbar" : ""}`}>
-          <div className="gan-side-controls" ref={sideControlsRef}>
-            {/* GAN Timer controls */}
-            {showGanControls && (
-              <div className="gan-controls">
-                {!ganConnected ? (
-                  <button
-                    onClick={connectGanTimer}
-                    disabled={ganConnecting}
-                    style={{ opacity: ganConnecting ? 0.6 : 1 }}
-                  >
-                    {ganConnecting ? "Connecting…" : "Connect GAN Timer"}
-                  </button>
-                ) : (
-                  <button onClick={disconnectGan}>Disconnect</button>
-                )}
-
-                <span
-                  className={`gan-dot ${ganDot}`}
-                  title={
-                    ganDot === "connected" ? "GAN timer connected" :
-                    ganDot === "connecting" ? "Connecting…" :
-                    ganDot === "error" ? "GAN timer error" :
-                    "GAN timer disconnected"
-                  }
-                />
-              </div>
-            )}
-
-            {/* Smart Cube controls */}
-            {showCubeControls && (
-              <div className="gan-controls">
-                {!cubeConnected ? (
-                  <button
-                    onClick={connectCube}
-                    disabled={cubeConnecting}
-                    style={{ opacity: cubeConnecting ? 0.6 : 1 }}
-                    title="GAN and MoYu cubes are found automatically"
-                  >
-                    {cubeConnecting ? "Connecting…" : `Connect ${getSmartCubeProviderLabel(smartCubeProvider)}`}
-                  </button>
-                ) : (
-                  <>
-                    <button onClick={disconnectCube}>Disconnect</button>
-                    <button
-                      className="gan-controls__iconBtn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        resetCubeToSolved();
-                      }}
-                      title="Reset to solved: if the cube is out of sync, solve it by hand, then press this"
-                      aria-label="Reset cube to solved"
-                    >
-                      <img className="gan-controls__icon" src={ResetIcon} alt="" />
-                    </button>
-                  </>
-                )}
-
-                <span
-                  className={`gan-dot ${cubeDot}`}
-                  title={
-                    cubeDot === "connected" ? `${smartCubeProviderLabel} connected` :
-                    cubeDot === "connecting" ? `Connecting ${smartCubeProviderLabel}…` :
-                    cubeDot === "error" ? `${smartCubeProviderLabel} error` :
-                    `${smartCubeProviderLabel} disconnected`
-                  }
-                />
-
-                {cubeFatalError && (
-                  <div style={{ marginTop: 6, fontSize: 12, opacity: 0.85 }}>
-                    {smartCubeProviderLabel} disconnected after an internal update error.
-                    <button
-                      style={{ marginLeft: 8 }}
-                      onClick={() => {
-                        setCubeFatalError(null);
-                        connectCube();
-                      }}
-                    >
-                      Reconnect
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {hasSideControls && bluetoothNotice && (
-              <div className="gan-side-controls__notice" role="status">{bluetoothNotice}</div>
-            )}
-          </div>
+          {connectSlot ? createPortal(connectControls, connectSlot) : connectControls}
 
           {show3DCube && cubeConnected && (
             cube3DSlot ? (
@@ -1958,7 +1878,7 @@ function Timer({
           )}
 
           {/* FULLSCREEN INSPECTION */}
-          {isInspecting && fullscreenInspectionOn && !isGanMode && !isCubeMode ? (
+          {isInspecting && fullscreenInspectionOn && !isDeviceMode && !isCubeMode ? (
             <div
               className="timer-inspection-overlay"
               style={{
@@ -2000,10 +1920,9 @@ function Timer({
           ) : (
             <div className="timer-valueAnchor">
               <p
-                ref={timerTextRef}
-                className={`Timer ${displayHasMinutes ? "Timer--with-minutes" : ""} ${useCondensedTimerLayout ? "Timer--home-long" : ""} ${(isGanMode || isCubeMode || settings.timerInput === "Keyboard") ? "Timer--static" : ""} ${compact ? "Timer--compact" : ""} ${inPlayerBar ? "Timer--playerbar" : ""} ${!inPlayerBar ? `Timer--size-${timerSize}` : ""} Timer--font-${timerFont}`}
+                className={`Timer ${displayHasMinutes ? "Timer--with-minutes" : ""} ${useCondensedTimerLayout ? "Timer--home-long" : ""} ${(isDeviceMode || isCubeMode || settings.timerInput === "Keyboard") ? "Timer--static" : ""} ${compact ? "Timer--compact" : ""} ${inPlayerBar ? "Timer--playerbar" : ""} ${!inPlayerBar ? `Timer--size-${timerSize}` : ""} Timer--font-${timerFont}`}
                 style={
-                  isGanMode
+                  isDeviceMode
                     ? ganGreenStyle
                     : isCubeMode
                     ? cubeGreenStyle
@@ -2012,7 +1931,7 @@ function Timer({
                     : typePlaceholderStyle
                 }
               >
-                {(isGanMode || isCubeMode) || settings.timerInput === "Keyboard"
+                {(isDeviceMode || isCubeMode) || settings.timerInput === "Keyboard"
                   ? renderTimerValue(displayTime, timerFont, displayHasPenaltySuffix)
                   : (manualTime || "Type")}
               </p>
