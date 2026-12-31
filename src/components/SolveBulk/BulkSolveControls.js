@@ -127,10 +127,43 @@ function BulkSolveControls({
     width: "720px",
     maxWidth: "94vw",
     background: "#181F23",
+    // On <body>, text would otherwise be the browser's default black.
+    color: "white",
     border: "1px solid rgba(255,255,255,0.12)",
     borderRadius: "14px",
     padding: "16px",
     boxSizing: "border-box",
+    // Never taller than the window (less the backdrop's padding): scrolls instead.
+    maxHeight: "100%",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+  };
+
+  // Tags can run long, so only the list scrolls; the title and buttons stay put.
+  const tagModalCard = {
+    ...modalCard,
+    display: "flex",
+    flexDirection: "column",
+    overflowY: "hidden",
+  };
+
+  const tagModalBody = {
+    flex: "1 1 auto",
+    minHeight: 0,
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    // Reaches the card's edges, so the scrollbar and chip shadows aren't clipped.
+    margin: "0 -16px",
+    padding: "0 16px",
+  };
+
+  // A field opened near the bottom would otherwise unfold out of sight.
+  const revealOpenedTagField = (event) => {
+    if (!event.target.closest?.(".tagEditorFieldBtn")) return;
+    const body = event.currentTarget;
+    requestAnimationFrame(() => {
+      body.querySelector(".tagEditorField.is-active")?.scrollIntoView?.({ block: "nearest" });
+    });
   };
 
   const inputStyle = {
@@ -269,7 +302,7 @@ function BulkSolveControls({
         <div style={modalBackdrop} data-bulk-modal onMouseDown={dismissBulkTags}>
           <div
             ref={bulkModalRef}
-            style={modalCard}
+            style={tagModalCard}
             data-bulk-modal
             onMouseDown={(e) => e.stopPropagation()}
           >
@@ -294,48 +327,50 @@ function BulkSolveControls({
               </button>
             </div>
 
-            <div style={{ marginBottom: "14px" }}>
-              <TagBar
-                tags={bulkTags}
-                onChange={(next) => {
-                  setBulkCubeModel(next?.CubeModel || "");
-                  setBulkCrossColor(next?.CrossColor || "");
-                  setBulkTimerInput(next?.TimerInput || "");
-                  setBulkSolveSource(next?.SolveSource || "");
-                  setBulkCustom1(next?.Custom1 || "");
-                  setBulkCustom2(next?.Custom2 || "");
-                  setBulkCustom3(next?.Custom3 || "");
-                  setBulkCustom4(next?.Custom4 || "");
-                  setBulkCustom5(next?.Custom5 || "");
-                }}
-                tagConfig={tagConfig}
-                cubeModelOptions={cubeModelOptions}
-                discoveredOptions={discoveredTagOptions}
-                tagColors={tagColors}
-                onTagColorsChange={onTagColorsChange}
-                profileColor={profileColor}
-                variant="stats"
-                allowAdditions={true}
-                fields={[
-                  "CubeModel",
-                  "CrossColor",
-                  "TimerInput",
-                  "SolveSource",
-                  "Custom1",
-                  "Custom2",
-                  "Custom3",
-                  "Custom4",
-                  "Custom5",
-                ]}
-              />
+            <div style={tagModalBody} onClick={revealOpenedTagField}>
+              <div style={{ marginBottom: "14px" }}>
+                <TagBar
+                  tags={bulkTags}
+                  onChange={(next) => {
+                    setBulkCubeModel(next?.CubeModel || "");
+                    setBulkCrossColor(next?.CrossColor || "");
+                    setBulkTimerInput(next?.TimerInput || "");
+                    setBulkSolveSource(next?.SolveSource || "");
+                    setBulkCustom1(next?.Custom1 || "");
+                    setBulkCustom2(next?.Custom2 || "");
+                    setBulkCustom3(next?.Custom3 || "");
+                    setBulkCustom4(next?.Custom4 || "");
+                    setBulkCustom5(next?.Custom5 || "");
+                  }}
+                  tagConfig={tagConfig}
+                  cubeModelOptions={cubeModelOptions}
+                  discoveredOptions={discoveredTagOptions}
+                  tagColors={tagColors}
+                  onTagColorsChange={onTagColorsChange}
+                  profileColor={profileColor}
+                  variant="stats"
+                  allowAdditions={true}
+                  fields={[
+                    "CubeModel",
+                    "CrossColor",
+                    "TimerInput",
+                    "SolveSource",
+                    "Custom1",
+                    "Custom2",
+                    "Custom3",
+                    "Custom4",
+                    "Custom5",
+                  ]}
+                />
+              </div>
+
+              <div style={{ fontSize: "12px", opacity: 0.78, marginBottom: "10px" }}>
+                Leave a tag empty to skip it. Merge adds onto existing tags, replace overwrites the
+                shared tag fields for the selected solves.
+              </div>
             </div>
 
-            <div style={{ fontSize: "12px", opacity: 0.78, marginBottom: "10px" }}>
-              Leave a tag empty to skip it. Merge adds onto existing tags, replace overwrites the
-              shared tag fields for the selected solves.
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", paddingTop: "10px" }}>
               <button type="button" style={bulkBtnStyle} onClick={dismissBulkTags}>
                 Cancel
               </button>
