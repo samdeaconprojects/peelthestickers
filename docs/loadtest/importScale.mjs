@@ -1,15 +1,15 @@
-// End-to-end csTimer import at scale: reads (or generates) an export, runs it through the same
-// parse -> dedupe -> group -> chunk steps the import modal and Stats.js use, then uploads, finalizes
-// and verifies the stored per-event stats against the parsed solves.
+// End-to-end import at scale: reads (or generates) an export, runs it through the engine the import
+// window uses (src/utils/importEngine.js), then uploads, finalizes and verifies the stored
+// per-event stats against the parsed solves.
 //   FILE=/path/cstimer.txt node --max-old-space-size=8000 docs/loadtest/importScale.mjs
 //   N=200000 SESSIONS=4 node docs/loadtest/importScale.mjs        (old synthetic 3x3-only file)
 // CONCURRENCY uploads that many chunks at once. BACKGROUND=1 uses the app's background path
 // (gzipped chunks to /stage, then /queue, then the server's worker) instead of /chunk + /finalize.
 // LIVE_SOLVES=1 keeps saving a 3x3 solve every 2s while the import runs, timing each save and
 // counting them into the expected stats. DEST=main imports into each puzzle's Main session.
-import { readFileSync } from "node:fs";
+import { openAsBlob } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { parseCsTimer, dedupeAndStabilize, detectFormat, chunkImportSolves } from "../../src/utils/importParsers.js";
+import { createImportEngine } from "../../src/utils/importEngine.js";
 
 const API = process.env.SIM_API || "http://localhost:5098";
 if (!/^http:\/\/localhost:\d+$/.test(API)) throw new Error("Refusing to run against a non-local API");
@@ -23,9 +23,9 @@ const PW = "loadtest-password-1";
 let peakRss = 0;
 const memTimer = setInterval(() => { peakRss = Math.max(peakRss, process.memoryUsage().rss); }, 200);
 const stages = {};
-const stage = (name, fn) => {
+const stage = async (name, fn) => {
   const t0 = performance.now();
-  const out = fn();
+  const out = await fn();
   stages[name] = Math.round(performance.now() - t0);
   peakRss = Math.max(peakRss, process.memoryUsage().rss);
   return out;
@@ -86,41 +86,30 @@ const pct = (arr, q) => {
 };
 
 
-const raw = stage("read/generate", () => (FILE ? readFileSync(FILE, "utf8") : generate().raw));
-console.log(`user=${USER} file=${FILE || "(generated)"} size=${(raw.length / 1048576).toFixed(1)}MB`);
+const engine = createImportEngine();
+const loaded = await stage("load", async () =>
+  engine.load(FILE ? { file: await openAsBlob(FILE) } : { text: generate().raw })
+);
+console.log(`user=${USER} file=${FILE || "(generated)"} format=${loaded.format} sources=${loaded.sources.length}`);
 
-// Same order as ImportSolvesModal.buildPlan (detect, parse, dedupe, keep csTimer session names)
-// then Stats.handleImportSolves (normalize, group per event + session, chunk).
-const fmt = stage("detectFormat", () => detectFormat(raw));
-if (fmt !== "cstimer") throw new Error(`detected ${fmt}, expected cstimer`);
-const parsed = stage("parseCsTimer", () => parseCsTimer(raw, "333"));
-const solves = stage("dedupe", () => dedupeAndStabilize(parsed, "333"));
 const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "s";
-const groups = stage("group+chunk", () => {
-  const byKey = new Map();
-  for (const s of solves) {
-    const ev = String(s.event || "333").toUpperCase();
-    const name = String(s._importSessionName || "Imported").trim();
-    const key = `${ev}::${name.toLowerCase()}`;
-    if (!byKey.has(key)) byKey.set(key, { ev, name, solves: [] });
-    byKey.get(key).solves.push({
-      time: s.time, scramble: s.scramble || "", event: ev, penalty: s.penalty ?? null, note: s.note ?? "",
-      datetime: s.datetime, tags: { SolveSource: "Import", ...(s.tags || {}) }, originalTime: s.originalTime,
-    });
-  }
-  return [...byKey.values()].map((g) => {
-    // DEST=main sends everything to each puzzle's Main session, the app's default.
-    const toMain = process.env.DEST === "main";
-    const sessionID = toMain ? "main" : `import_${slug(g.name)}_${g.ev.toLowerCase()}`;
-    const clean = g.solves.map((solve, i) => ({ ...solve, sessionID, ...(toMain ? {} : { _importSessionName: g.name }), importOrdinal: i }));
-    return { ...g, sessionID, chunks: chunkImportSolves(clean) };
-  });
-});
+const toMain = process.env.DEST === "main";
+const choices = Object.fromEntries(
+  loaded.sources.map((source) => {
+    const event = source.event || source.guessedEvent || "333";
+    const sessionID = toMain ? "main" : `import_${slug(source.name || "imported")}_${event.toLowerCase()}`;
+    return [source.key, { event, destination: { sessionID }, tags: {} }];
+  })
+);
+const plan = await stage("prepare", () => engine.prepare({ choices, tags: {} }));
+const sessionIDs = plan.groups.map((group) => group.destination.sessionID);
+const totalSolves = plan.total;
+const totalChunks = plan.chunks.length;
 
 // What the stored EVENTSTATS should say, per event.
 const expectedByEvent = {};
-for (const s of solves) {
-  const ev = String(s.event || "333").toUpperCase();
+for (let i = 0; i < totalChunks; i += 1) for (const s of engine.chunkSolves(i, sessionIDs)) {
+  const ev = s.event;
   const e = (expectedByEvent[ev] ||= { total: 0, dnf: 0, plus2: 0, best: Infinity, sumFinal: 0 });
   e.total += 1;
   if (s.penalty === "DNF") { e.dnf += 1; continue; }
@@ -129,8 +118,7 @@ for (const s of solves) {
   e.best = Math.min(e.best, final);
   e.sumFinal += final;
 }
-const totalChunks = groups.reduce((n, g) => n + g.chunks.length, 0);
-console.log(`client prep: ${JSON.stringify(stages)} parsed=${parsed.length} kept=${solves.length} groups=${groups.length} chunks=${totalChunks} peakRSS=${(peakRss / 1048576).toFixed(0)}MB`);
+console.log(`client prep: ${JSON.stringify(stages)} parsed=${loaded.total} kept=${totalSolves} groups=${plan.groups.length} chunks=${totalChunks} peakRSS=${(peakRss / 1048576).toFixed(0)}MB`);
 if (process.env.PREP_ONLY) { clearInterval(memTimer); process.exit(0); }
 
 let r = await api(null, "POST", "/api/auth/signup", { username: USER, email: `${USER}@loadtest.invalid`, password: PW, acceptTerms: true });
@@ -152,7 +140,7 @@ const prober = (async () => {
   }
 })();
 
-const job = await api(token, "POST", "/api/importJobs", { userID: USER, format: "cstimer", totalSolves: solves.length, totalChunks });
+const job = await api(token, "POST", "/api/importJobs", { userID: USER, format: loaded.format, totalSolves, totalChunks });
 console.log("create job:", job.status, job.status === 200 ? "" : JSON.stringify(job.json));
 const jobID = job.json?.job?.jobID;
 if (!jobID) { probing = false; process.exit(1); }
@@ -181,17 +169,16 @@ const chunkMs = [];
 let sent = 0;
 let accepted = 0;
 let failure = null;
-const queue = groups.flatMap((g) => g.chunks);
 let next = 0;
 let lastLog = 0;
 let throttleRetries = 0;
 let throttledItems = 0;
 let chunkRetries = 0;
 async function worker() {
-  while (!failure && next < queue.length) {
+  while (!failure && next < totalChunks) {
     const index = next++;
-    const chunk = queue[index];
-    // Retried like Stats.sendImportChunk: about two minutes for 5xx, 429 and network errors.
+    const chunk = engine.chunkSolves(index, sessionIDs);
+    // Retried like services/runImport.js: about two minutes for 5xx, 429 and network errors.
     let c;
     for (let attempt = 0; ; attempt += 1) {
       c = await (BACKGROUND
@@ -212,7 +199,7 @@ async function worker() {
     throttledItems += c.json.throttle?.unprocessedItems || 0;
     if (Date.now() - lastLog > 15000) {
       lastLog = Date.now();
-      console.log(`  ${sent}/${solves.length} ${Math.round(sent / ((Date.now() - started) / 1000))}/s chunk=${Math.round(c.ms)}ms throttleRetries=${throttleRetries}`);
+      console.log(`  ${sent}/${totalSolves} ${Math.round(sent / ((Date.now() - started) / 1000))}/s chunk=${Math.round(c.ms)}ms throttleRetries=${throttleRetries}`);
     }
   }
 }
@@ -224,7 +211,7 @@ if (failure) console.log("UPLOAD FAILED:", failure);
 
 const fin0 = Date.now();
 if (BACKGROUND) {
-  const q = await api(token, "POST", `/api/importJobs/${USER}/${jobID}/queue`, { totalChunks: queue.length });
+  const q = await api(token, "POST", `/api/importJobs/${USER}/${jobID}/queue`, { totalChunks });
   console.log(`queue: HTTP ${q.status} ${q.status === 202 ? "" : JSON.stringify(q.json)}`);
 } else {
   await api(token, "POST", `/api/importJobs/${USER}/${jobID}/finalize`, {});
@@ -270,14 +257,22 @@ probing = false;
 await prober;
 console.log(`health probe during import: n=${probes.length} p50=${pct(probes, 0.5)}ms p95=${pct(probes, 0.95)}ms max=${pct(probes, 1)}ms errors=${probeErrors}`);
 
-// Verify the stored stats against the parsed solves, event by event.
+// Verify the stored stats against the parsed solves, event by event. A solve saved just as the
+// import finished can set off one more rebuild, so live runs get a little time to settle.
 let allMatch = true;
+const settleBy = Date.now() + (live.saved ? 60000 : 0);
 for (const [ev, e] of Object.entries(expectedByEvent).sort()) {
-  const stats = await api(token, "GET", `/api/eventStats/${USER}?event=${ev}`);
-  const item = stats.json?.item || stats.json || {};
   const want = { total: e.total, dnf: e.dnf, plus2: e.plus2, best: e.best, sumFinal: e.sumFinal };
-  const got = { total: item.SolveCountTotal, dnf: item.DNFCount, plus2: item.Plus2Count, best: item.BestSingleMs, sumFinal: item.SumFinalTimeMs };
-  const ok = JSON.stringify(want) === JSON.stringify(got);
+  let got;
+  let ok;
+  for (;;) {
+    const stats = await api(token, "GET", `/api/eventStats/${USER}?event=${ev}`);
+    const item = stats.json?.item || stats.json || {};
+    got = { total: item.SolveCountTotal, dnf: item.DNFCount, plus2: item.Plus2Count, best: item.BestSingleMs, sumFinal: item.SumFinalTimeMs };
+    ok = JSON.stringify(want) === JSON.stringify(got);
+    if (ok || Date.now() > settleBy) break;
+    await new Promise((res) => setTimeout(res, 2000));
+  }
   allMatch &&= ok;
   console.log(`${ev.padEnd(9)} ${ok ? "MATCH" : "MISMATCH"} ${JSON.stringify(got)}${ok ? "" : ` want ${JSON.stringify(want)}`}`);
 }
@@ -285,6 +280,10 @@ console.log(`stats: ${allMatch ? "ALL MATCH" : "MISMATCH"}`);
 
 // Day buckets (calendar/history views): per event and all-events, they must add up to the totals.
 if (process.env.SIM_DDB) {
+  // A save only marks its day as out of date; asking for the buckets is what rebuilds it.
+  for (const query of [...Object.keys(expectedByEvent).map((ev) => `?event=${ev}`), ""]) {
+    await api(token, "GET", `/api/dayBuckets/${USER}${query}`);
+  }
   const { ddb } = await import("./lib.mjs");
   const { QueryCommand } = await import("/Users/samdeacon/Desktop/peelthestickers/server/node_modules/@aws-sdk/lib-dynamodb/dist-cjs/index.js");
   const sums = {};
@@ -306,7 +305,7 @@ if (process.env.SIM_DDB) {
     }
     cursor = out.LastEvaluatedKey;
   } while (cursor);
-  let bucketsOk = (sums.ALL?.total || 0) === solves.length + live.saved;
+  let bucketsOk = (sums.ALL?.total || 0) === totalSolves + live.saved;
   for (const [ev, e] of Object.entries(expectedByEvent)) {
     bucketsOk &&= sums[ev]?.total === e.total && sums[ev]?.dnf === e.dnf;
   }
@@ -318,9 +317,10 @@ if (process.env.SIM_DDB) {
 // Importing the same file again must add nothing.
 if (process.env.RERUN) {
   const t0 = Date.now();
-  const again = await api(token, "POST", "/api/importJobs", { userID: USER, format: "cstimer", totalSolves: solves.length, totalChunks });
+  const again = await api(token, "POST", "/api/importJobs", { userID: USER, format: loaded.format, totalSolves, totalChunks });
   let added = 0;
-  for (const chunk of queue) {
+  for (let i = 0; i < totalChunks; i += 1) {
+    const chunk = engine.chunkSolves(i, sessionIDs);
     const c = await api(token, "POST", `/api/importJobs/${USER}/${again.json.job.jobID}/chunk`, { solves: chunk });
     added += c.json?.accepted ?? NaN;
   }

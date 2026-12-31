@@ -1,5 +1,5 @@
 import { buildExportJsonParts, serializeSolvesPage } from "./exportJson";
-import { detectFormat } from "./importParsers";
+import { createImportEngine } from "./importEngine";
 
 describe("export JSON", () => {
   const payload = { format: "pts-export", version: 1, totals: { solves: 3 } };
@@ -32,8 +32,20 @@ describe("export JSON", () => {
     expect(JSON.parse(`[${serializeSolvesPage([{ id: 1, PK: "x" }], ({ PK, ...rest }) => rest)}]`)).toEqual([{ id: 1 }]);
   });
 
-  test("the importer recognises the file", () => {
-    const text = buildExportJsonParts(payload, [{ session: { SessionID: "main" }, solveParts: [] }]).join("");
-    expect(detectFormat(text)).toBe("pts-export");
+  test("the importer reads the file back", async () => {
+    const solve = {
+      SolveID: "s1", Event: "333", SessionID: "main", RawTimeMs: 9310, Penalty: "+2",
+      Scramble: "R U R' U'", Note: "lockup", CreatedAt: "2024-05-01T10:00:00.000Z",
+    };
+    const text = buildExportJsonParts(payload, [
+      { session: { SessionID: "main", Event: "333" }, solveParts: [serializeSolvesPage([solve])] },
+    ]).join("");
+    const engine = createImportEngine();
+    const loaded = await engine.load({ text });
+    expect(loaded).toMatchObject({ format: "pts-export", total: 1 });
+    await engine.prepare({ choices: { [loaded.sources[0].key]: { event: "333", destination: { sessionID: "main" } } } });
+    expect(engine.chunkSolves(0, ["main"])).toMatchObject([
+      { time: 9310, penalty: "+2", scramble: "R U R' U'", note: "lockup", event: "333", datetime: "2024-05-01T10:00:00.000Z" },
+    ]);
   });
 });

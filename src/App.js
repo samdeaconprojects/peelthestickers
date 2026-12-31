@@ -2501,20 +2501,23 @@ function App() {
     [user?.UserID]
   );
 
-  const rememberTagSelectionValues = useCallback(
-    (selection) => {
-      if (!tagScopeEventKey || !user?.UserID) return;
+  // Adds tag values to the ones offered (and filterable) for their events: [{ event, tags }].
+  const rememberTagValues = useCallback(
+    (entries) => {
+      if (!user?.UserID) return;
 
       let nextCatalog = tagCatalog;
       let changed = false;
 
-      for (const field of SHARED_TAG_FIELDS) {
-        const value = String(selection?.[field] || "").trim();
-        if (!value) continue;
-        const updated = addTagCatalogValue(nextCatalog, tagScopeEventKey, field, value);
-        if (JSON.stringify(updated) !== JSON.stringify(nextCatalog)) {
-          nextCatalog = updated;
-          changed = true;
+      for (const { event, tags } of entries) {
+        for (const field of SHARED_TAG_FIELDS) {
+          const value = String(tags?.[field] || "").trim();
+          if (!event || !value) continue;
+          const updated = addTagCatalogValue(nextCatalog, event, field, value);
+          if (JSON.stringify(updated) !== JSON.stringify(nextCatalog)) {
+            nextCatalog = updated;
+            changed = true;
+          }
         }
       }
 
@@ -2526,7 +2529,12 @@ function App() {
       }));
       queueTagCatalogSave(nextCatalog);
     },
-    [tagScopeEventKey, user?.UserID, tagCatalog, queueTagCatalogSave]
+    [user?.UserID, tagCatalog, queueTagCatalogSave]
+  );
+
+  const rememberTagSelectionValues = useCallback(
+    (selection) => rememberTagValues([{ event: tagScopeEventKey, tags: selection }]),
+    [tagScopeEventKey, rememberTagValues]
   );
 
   const handleCurrentTagDefaultsChange = useCallback(
@@ -9057,6 +9065,7 @@ function App() {
                             queueTagColorCatalogSave(nextCatalog);
                           }
                     }
+                    onTagsUsed={isViewingSharedStats ? null : rememberTagValues}
                     onSettingsContextChange={setStatsSettingsContext}
                     recomputeRequest={isViewingSharedStats || !isSignedIn ? 0 : statsRecomputeRequest}
                     importRequest={isViewingSharedStats || !isSignedIn ? 0 : statsImportRequest}

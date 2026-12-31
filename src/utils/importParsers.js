@@ -1,4 +1,5 @@
-// Pure parsers for the solve import flow: every format the import modal accepts, with no React.
+// How each import format's rows read as solves. Reading the file itself is in importStream.js and
+// putting an import together is in importEngine.js.
 
 // csTimer keeps the puzzle on the session (properties.sessionData[n].opt.scrType), not on each solve.
 const CSTIMER_SCRAMBLE_EVENTS = [
@@ -8,17 +9,33 @@ const CSTIMER_SCRAMBLE_EVENTS = [
   [/^r3ni$/, "MBLD"],
   [/^444bld$/, "444BLD"],
   [/^555bld$/, "555BLD"],
-  [/^333o?$/, "333"],
+  [/^333(o|noob)?$/, "333"],
   [/^222(so|o|3)?$/, "222"],
   [/^444(wca|m|yj)?$/, "444"],
   [/^555(wca)?$/, "555"],
   [/^666(wca|si|p|s)?$/, "666"],
   [/^777(wca|si|p|s)?$/, "777"],
-  [/^mgm(p|o|c)$/, "MEGAMINX"],
+  [/^mgm(p|o|c|so)$/, "MEGAMINX"],
   [/^pyr(so|o|m)$/, "PYRAMINX"],
-  [/^skb(so|o)$/, "SKEWB"],
+  [/^skb(so|o)?$/, "SKEWB"],
   [/^(sqrs|sq1[ht])$/, "SQ1"],
   [/^clk(wca|wcab|o|c|e|nf)?$/, "CLOCK"],
+  [/^fto(so)?$/, "FTO"],
+];
+
+// Scrambles for drilling part of a solve. Their times aren't solves of the whole puzzle.
+const CSTIMER_PRACTICE_EVENTS = [
+  [/^(edges|corners|[xz]?bl[ls]|[po]ll|[po]llx2|lsll2|ll|zbllx2|coll|cll|ell|2gll|zzll|eols|w?vls|f2l|eoline|eocross|easyx?c|sbrx|cmll|lse|lsemu|ttll|mt.+|nocache_333.+)$/, "333"],
+  [/^222(eg|tc|ls|nb|easy)/, "222"],
+  [/^(4edge|RrUu|444(ll|ell|edo|ct|ud|l8e|rl|poll|ppll).*)$/i, "444"],
+  [/^5edge$/, "555"],
+  [/^6edge$/, "666"],
+  [/^7edge$/, "777"],
+  [/^(minx2g|mlsll|mgm(pll|ll|s2l))$/, "MEGAMINX"],
+  [/^pyr(l4e|top|4c|nb)$/, "PYRAMINX"],
+  [/^skb(nb|ll|l6c)$/, "SKEWB"],
+  [/^(sqrcsp|sq1(cpep|obl|pll))$/, "SQ1"],
+  [/^fto(l3t|l4t|tcp|edge|cent|corn)/, "FTO"],
 ];
 
 // Spellings other timers and spreadsheets use for the events PTS knows.
@@ -65,82 +82,48 @@ export const normalizeEventCode = (value) => {
   return EVENT_ALIASES[code] || code;
 };
 
-const csTimerScrambleTypeToEvent = (scrType) => {
+// { event, practice } for a csTimer scramble type; event is null for puzzles PTS doesn't know.
+export const csTimerScrambleTypeInfo = (scrType) => {
   const type = String(scrType ?? "").trim().toLowerCase();
-  for (const [pattern, eventID] of CSTIMER_SCRAMBLE_EVENTS) {
-    if (pattern.test(type)) return eventID;
+  for (const [pattern, event] of CSTIMER_SCRAMBLE_EVENTS) {
+    if (pattern.test(type)) return { event, practice: false };
   }
+  for (const [pattern, event] of CSTIMER_PRACTICE_EVENTS) {
+    if (pattern.test(type)) return { event, practice: true };
+  }
+  return { event: null, practice: false };
+};
+
+// The puzzle a scramble is for, from its notation, or null when it could be more than one.
+export const eventFromScramble = (scramble) => {
+  const text = String(scramble ?? "").trim();
+  if (!text) return null;
+  if (/\([-\d]+\s*,\s*[-\d]+\)/.test(text)) return "SQ1";
+  if (/(^|\s)(UR|DR|DL|UL|ALL)\d[+-]/.test(text)) return "CLOCK";
+  if (/(^|\s)[RD](\+\+|--)/.test(text)) return "MEGAMINX";
+
+  const moves = text.split(/\s+/);
+  if (moves.every((move) => /^[RLUB]'?$/i.test(move)) && moves.some((move) => /^[rlub]/.test(move))) return "PYRAMINX";
+  if (!moves.every((move) => /^3?[RLUDFB]w?[2']?'?$/.test(move))) return null;
+  const wide = moves.some((move) => move.includes("w"));
+  if (moves.some((move) => move.startsWith("3"))) return moves.length > 90 ? "777" : "666";
+  if (wide) return moves.length > 52 ? "555" : moves.length > 30 ? "444" : null;
+  if (moves.length <= 12 && moves.every((move) => /^[RUF]/.test(move))) return "222";
+  if (moves.length >= 15 && moves.length <= 30 && moves.some((move) => /^[DLB]/.test(move))) return "333";
   return null;
 };
 
-// Text pasted or saved by some editors starts with a byte order mark, which JSON.parse rejects.
-const parseJsonText = (text) => JSON.parse(String(text ?? "").replace(/^\uFEFF/, ""));
+// Tells JSON, delimited text and plain lines apart from the start of a file or paste.
+export const detectTextFormat = (head) => {
+  const text = String(head || "").replace(/^\uFEFF/, "").trimStart();
+  if (!text) return "empty";
+  if (text[0] === "{" || text[0] === "[") return "json";
 
-// Splits an upload into chunks small enough for the API's JSON body limit. Scrambles and notes
-// are what vary, so a run of long comments gets smaller chunks instead of a rejected request.
-export const chunkImportSolves = (solves, { maxCount = 1500, maxChars = 6000000 } = {}) => {
-  const chunks = [];
-  let chunk = [];
-  let chars = 0;
-  for (const solve of solves) {
-    const size = 300 + String(solve?.scramble ?? "").length + String(solve?.note ?? "").length;
-    if (chunk.length > 0 && (chunk.length >= maxCount || chars + size > maxChars)) {
-      chunks.push(chunk);
-      chunk = [];
-      chars = 0;
-    }
-    chunk.push(solve);
-    chars += size;
-  }
-  if (chunk.length > 0) chunks.push(chunk);
-  return chunks;
-};
-
-export const detectFormat = (text) => {
-  const t = String(text || "").trim();
-  if (!t) return "empty";
-
-  // Try JSON
-  if (t.startsWith("{") || t.startsWith("[")) {
-    try {
-      const obj = JSON.parse(t);
-
-      // csTimer: has session1/session2 keys
-      const hasSessions =
-        obj &&
-        typeof obj === "object" &&
-        Object.keys(obj).some((k) => /^session\d+$/.test(k));
-
-      if (hasSessions) return "cstimer";
-
-      const isPtsExport =
-        obj &&
-        typeof obj === "object" &&
-        String(obj?.format || "").trim().toLowerCase() === "pts-export" &&
-        Array.isArray(obj?.data?.sessions);
-
-      if (isPtsExport) return "pts-export";
-
-      // Generic JSON array or {solves:[...]}
-      if (Array.isArray(obj)) return "json";
-      if (obj && Array.isArray(obj.solves)) return "json";
-
-      return "json_unknown";
-    } catch {
-      // fall through
-    }
-  }
-
-  // CSV/TSV heuristics
-  if (t.includes("\t")) return "csv"; // treat as delimited
-  const firstLine = t.split(/\r?\n/)[0] || "";
-  if (/[,;]/.test(firstLine) && /time|scramble|penalty|note|comment|date/i.test(firstLine)) {
-    return "csv";
-  }
+  const firstLine = text.split(/\r?\n/, 1)[0];
+  if (firstLine.includes("\t")) return "csv";
+  if (/[,;]/.test(firstLine) && /time|scramble|penalty|note|comment|date/i.test(firstLine)) return "csv";
   // headerless export: "12.34";"R U R' ...";"2020-01-01T10:00:00"
-  if (/^"?[\d:.]+\+?"?\s*;/.test(firstLine)) return "csv";
-
-  // Lines default
+  if (/^"?(DNF\()?[\d:.]+\)?\+?"?\s*;/i.test(firstLine)) return "csv";
   return "lines";
 };
 
@@ -201,7 +184,7 @@ const normalizePenalty = (p) => {
   return s; // keep unknown strings if any
 };
 
-const normalizeDate = (d) => {
+export const normalizeDate = (d) => {
   if (d == null) return null;
   if (typeof d === "number") {
     if (!Number.isFinite(d)) return null;
@@ -223,7 +206,8 @@ const normalizeDate = (d) => {
       0
     );
   }
-  const dt = new Date(s);
+  // "2025-10-01 17:12:59" is local time; some browsers only read it with the T.
+  const dt = new Date(s.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, "$1T"));
   if (Number.isFinite(dt.getTime())) return dt.getTime();
   return null;
 };
@@ -266,115 +250,81 @@ const parseCsTimerComment = (commentRaw) => {
   return { note: raw, tags: {} };
 };
 
-// Very old csTimer exports have no dates. Stamping those "now" would put years-old solves among
-// today's (and in Main's current averages), so instead they go just before the earliest dated
-// solve from the same csTimer session, a second apart in file order, or before 2000 when that
-// session has no dates at all. The stamps depend only on the file, so re-imports dedupe.
-const UNDATED_FALLBACK_MS = Date.UTC(2000, 0, 1);
-const UNDATED_STEP_MS = 1000;
+// Every reader below returns a solve as { time, penalty, ms, scramble, note, tags, event }, or null
+// for a row that isn't one. `time` leaves out the penalty, `ms` is the date (0 when there is none),
+// and `event` is null unless the row names its own puzzle.
+const NO_TAGS = null;
+const usableTags = (tags) =>
+  tags && typeof tags === "object" && !Array.isArray(tags) && Object.keys(tags).length > 0 ? tags : NO_TAGS;
 
-const datesForUndatedSourceSolves = (solves) => {
-  const bySource = new Map();
-  for (const s of solves) {
-    const key = s?._importSourceKey;
-    if (!key) continue;
-    const entry = bySource.get(key) || { earliest: Infinity, undated: 0, seen: 0 };
-    if (s._undated) entry.undated += 1;
-    else {
-      const ms = normalizeDate(s.datetime);
-      if (ms) entry.earliest = Math.min(entry.earliest, ms);
-    }
-    bySource.set(key, entry);
-  }
-  return (s) => {
-    if (!s?._undated || !s._importSourceKey) return null;
-    const entry = bySource.get(s._importSourceKey);
-    const anchor = Number.isFinite(entry.earliest) ? entry.earliest : UNDATED_FALLBACK_MS;
-    const ms = anchor - (entry.undated - entry.seen) * UNDATED_STEP_MS;
-    entry.seen += 1;
-    return ms;
+export const readCsTimerRow = (row) => {
+  if (!Array.isArray(row)) return null;
+  // row[0] is [penaltyMs, timeMs, ...phases]: 0 = clean, 2000 = +2, -1 = DNF. timeMs excludes it.
+  const timePart = row[0];
+  if (!Array.isArray(timePart) || typeof timePart[1] !== "number") return null;
+  const time = timePart[1];
+  if (!Number.isFinite(time) || time < 0) return null;
+  const flag = Number(timePart[0]);
+  const { note, tags } = parseCsTimerComment(typeof row[2] === "string" ? row[2] : "");
+  return {
+    time,
+    penalty: flag < 0 ? "DNF" : flag > 0 ? "+2" : null,
+    // Usually unix seconds; very old exports leave it out or store 0.
+    ms: normalizeDate(row[3]) || 0,
+    scramble: typeof row[1] === "string" ? row[1] : "",
+    note,
+    tags: usableTags(tags),
+    event: null,
   };
 };
 
-export const dedupeAndStabilize = (solves, event) => {
-  const undatedMs = datesForUndatedSourceSolves(solves);
-  // Dates are read once up front: parsing them inside the comparator costs seconds on a big import.
-  const sorted = solves
-    .map((solve) => ({ solve, ms: undatedMs(solve) ?? normalizeDate(solve.datetime) ?? 0 }))
-    .sort((a, b) => a.ms - b.ms);
-
-  const seen = new Set();
-  const lastUsed = new Map();
-
-  const out = [];
-  for (const { solve: s, ms } of sorted) {
-    const ev = normalizeEventCode(s.event || event);
-    const dtMs = ms || Date.now();
-
-    // Solves with no date of their own can't be told apart from a repeat of the same time.
-    if (!s._undated) {
-      const sig = `${ev}|${dtMs}|${s.time}|${s.scramble || ""}|${s.note || ""}|${s.penalty || ""}`;
-      if (seen.has(sig)) continue;
-      seen.add(sig);
+// { sessionNumber: { name, scrType, rank } } from a csTimer export's properties.
+export const readCsTimerSessionData = (properties) => {
+  let data = properties?.sessionData;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      data = null;
     }
-
-    // Ensure unique datetimes within a source session (input is date-sorted, so one step past the
-    // last is free). Per source, so a solve's stamp doesn't depend on which other sessions came
-    // along: the stamp is part of its import identity, and re-imports must map to the same one.
-    const stableKey = `${ev}|${s._importSourceKey || s._importSessionID || ""}`;
-    const stable = Math.max(dtMs, (lastUsed.get(stableKey) ?? -Infinity) + 1);
-    lastUsed.set(stableKey, stable);
-
-    out.push({
-      ...s,
-      event: ev,
-      datetime: new Date(stable).toISOString(),
-    });
+  }
+  const out = {};
+  for (const [number, info] of Object.entries(data && typeof data === "object" ? data : {})) {
+    if (!info || typeof info !== "object") continue;
+    const name = String(info.name ?? "").trim();
+    out[number] = {
+      // csTimer names a session after its number until it is renamed.
+      name: name && name !== number ? name : `Session ${number}`,
+      // A session with no scrType is csTimer's default, 3x3.
+      scrType: String(info.opt?.scrType ?? "333"),
+      rank: Number(info.rank) || Number(number) || 0,
+    };
   }
   return out;
 };
 
-export const parseLines = (text) => {
-  const lines = String(text || "")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+const dateOf = (s) =>
+  normalizeDate(
+    s?.datetime ??
+      s?.DateTime ??
+      s?.createdAt ??
+      s?.CreatedAt ??
+      s?.date ??
+      s?.Date ??
+      s?.timestamp ??
+      s?.timestampMs ??
+      s?.ts
+  ) || 0;
 
-  const out = [];
-  for (const line of lines) {
-    const parts = line.split("|").map((p) => p.trim());
-    const timeStr = parts[0];
-    const scramble = parts[1] ?? "";
-    const note = parts.slice(2).join(" | ").trim(); // allow '|' in notes
+const jsonTimeOf = (s) => s?.time ?? s?.ms ?? s?.Time ?? s?.TimeMs;
 
-    const { ms, penalty } = parseTimeCell(timeStr);
-    if (ms == null) continue;
-
-    out.push({
-      time: ms,
-      originalTime: ms,
-      scramble,
-      penalty,
-      note,
-      datetime: new Date().toISOString(),
-      _undated: true,
-      tags: {},
-    });
-  }
-  return out;
+// Numbers in a JSON file are milliseconds unless one has decimals, which only seconds would have.
+export const jsonTimeIsFractional = (s) => {
+  const value = jsonTimeOf(s);
+  return typeof value === "number" && !Number.isInteger(value);
 };
 
-export const parseGenericJson = (text, event) => {
-  const obj = parseJsonText(text);
-  const arr = Array.isArray(obj) ? obj : (Array.isArray(obj?.solves) ? obj.solves : null);
-  if (!Array.isArray(arr)) throw new Error("JSON must be an array of solves (or { solves: [...] })");
-
-  const timeOf = (s) => s?.time ?? s?.ms ?? s?.Time ?? s?.TimeMs;
-  // Numbers are milliseconds unless the file uses decimals, which only seconds would have.
-  const numbersAreSeconds = arr.some((s) => {
-    const value = timeOf(s);
-    return typeof value === "number" && !Number.isInteger(value);
-  });
+export const readJsonRow = (s, { numbersAreSeconds = false } = {}) => {
   const readTime = (value) => {
     if (typeof value === "number") {
       if (!Number.isFinite(value) || value < 0) return { ms: null, penalty: null };
@@ -382,321 +332,202 @@ export const parseGenericJson = (text, event) => {
     }
     return parseTimeCell(value);
   };
+  const read = readTime(jsonTimeOf(s));
+  if (read.ms == null) return null;
 
-  const out = [];
-  for (const s of arr) {
-    const read = readTime(timeOf(s));
-    if (read.ms == null) continue;
-
-    const penalty = read.penalty || normalizePenalty(s?.penalty ?? s?.Penalty ?? null);
-    const explicitRaw = readTime(
-      s?.originalTime ?? s?.OriginalTime ?? s?.rawTimeMs ?? s?.RawTimeMs ?? null
-    ).ms;
+  const penalty = read.penalty || normalizePenalty(s?.penalty ?? s?.Penalty ?? null);
+  const explicitRaw = readTime(
+    s?.originalTime ?? s?.OriginalTime ?? s?.rawTimeMs ?? s?.RawTimeMs ?? null
+  ).ms;
+  return {
     // Without a separate raw time, a +2 solve's time is taken to include the penalty.
-    const rawMs =
-      explicitRaw ??
-      (penalty === "+2" && !read.penalty ? Math.max(0, read.ms - 2000) : read.ms);
-
-    const dtMs = normalizeDate(
-      s?.datetime ??
-        s?.DateTime ??
-        s?.createdAt ??
-        s?.CreatedAt ??
-        s?.date ??
-        s?.Date ??
-        s?.timestamp ??
-        s?.timestampMs ??
-        s?.ts
-    );
-
-    out.push({
-      time: rawMs,
-      originalTime: rawMs,
-      scramble: s?.scramble ?? s?.Scramble ?? "",
-      penalty,
-      note: s?.note ?? s?.Note ?? "",
-      datetime: dtMs ? new Date(dtMs).toISOString() : new Date().toISOString(),
-      ...(dtMs ? {} : { _undated: true }),
-      tags: s?.tags ?? s?.Tags ?? {},
-      event: s?.event ?? s?.Event ?? event,
-    });
-  }
-  return out;
+    time: explicitRaw ?? (penalty === "+2" && !read.penalty ? Math.max(0, read.ms - 2000) : read.ms),
+    penalty,
+    ms: dateOf(s),
+    scramble: String(s?.scramble ?? s?.Scramble ?? ""),
+    note: String(s?.note ?? s?.Note ?? ""),
+    tags: usableTags(s?.tags ?? s?.Tags),
+    event: s?.event ?? s?.Event ?? null,
+  };
 };
 
-export const parsePtsExport = (text, event) => {
-  const obj = parseJsonText(text);
-  const sessionBundles = Array.isArray(obj?.data?.sessions) ? obj.data.sessions : null;
-  if (!Array.isArray(sessionBundles)) {
-    throw new Error("PTS export must include data.sessions.");
-  }
-
-  const out = [];
-  for (const bundle of sessionBundles) {
-    const session = bundle?.session && typeof bundle.session === "object" ? bundle.session : {};
-    const sessionEvent = String(session?.Event || session?.event || event || "").toUpperCase();
-    const sourceSessionID = String(session?.SessionID || session?.sessionID || "main").trim() || "main";
-    const sourceSessionName = String(
-      session?.SessionName || session?.sessionName || session?.Name || sourceSessionID
-    ).trim() || sourceSessionID;
-    const sourceSessionOpts = {
-      ...(String(session?.SessionType || "").trim()
-        ? { sessionType: String(session.SessionType).trim() }
-        : {}),
-      ...(Array.isArray(session?.RelayLegs) ? { relayLegs: session.RelayLegs } : {}),
-    };
-
-    for (const s of Array.isArray(bundle?.solves) ? bundle.solves : []) {
-      const rawTime =
-        s?.rawTimeMs ??
-        s?.RawTimeMs ??
-        s?.originalTime ??
-        s?.OriginalTime ??
-        s?.time ??
-        s?.Time ??
-        s?.finalTimeMs ??
-        s?.FinalTimeMs ??
-        s?.ms;
-      // PTS exports store every time in milliseconds.
-      const ms = rawTime == null || rawTime === "" ? NaN : Number(rawTime);
-      if (!Number.isFinite(ms) || ms < 0) continue;
-
-      const penalty = normalizePenalty(s?.penalty ?? s?.Penalty ?? null);
-      const explicitRaw = Number(
-        s?.rawTimeMs ?? s?.RawTimeMs ?? s?.originalTime ?? s?.OriginalTime ?? NaN
-      );
-      const originalTime = Number.isFinite(explicitRaw)
-        ? explicitRaw
-        : penalty === "+2"
-          ? Math.max(0, ms - 2000)
-          : ms;
-
-      out.push({
-        time: originalTime,
-        scramble: s?.scramble ?? s?.Scramble ?? "",
-        penalty,
-        note: s?.note ?? s?.Note ?? "",
-        datetime:
-          (() => {
-            const dtMs = normalizeDate(
-              s?.datetime ??
-                s?.DateTime ??
-                s?.createdAt ??
-                s?.CreatedAt ??
-                s?.date ??
-                s?.Date ??
-                s?.timestamp ??
-                s?.timestampMs ??
-                s?.ts
-            );
-            return dtMs ? new Date(dtMs).toISOString() : new Date().toISOString();
-          })(),
-        tags: s?.tags ?? s?.Tags ?? {},
-        originalTime,
-        event: String(s?.event ?? s?.Event ?? sessionEvent ?? event ?? "").toUpperCase(),
-        _importSource: "pts-export",
-        _importSessionID: sourceSessionID,
-        _importSessionName: sourceSessionName,
-        _importSessionOpts: sourceSessionOpts,
-      });
-    }
-  }
-
-  return out;
+export const readPtsExportSession = (session) => {
+  const s = session && typeof session === "object" ? session : {};
+  const sessionID = String(s.SessionID || s.sessionID || "main").trim() || "main";
+  return {
+    event: String(s.Event || s.event || "").toUpperCase(),
+    sessionID,
+    name: String(s.SessionName || s.sessionName || s.Name || sessionID).trim() || sessionID,
+    opts: {
+      ...(String(s.SessionType || "").trim() ? { sessionType: String(s.SessionType).trim() } : {}),
+      ...(Array.isArray(s.RelayLegs) ? { relayLegs: s.RelayLegs } : {}),
+    },
+  };
 };
 
-// Splits delimited text into rows of cells, honouring quoted cells ("" escapes, embedded newlines).
-const splitDelimitedRows = (text, delimiter) => {
-  const rows = [];
-  let row = [];
-  let cell = "";
-  let inQuotes = false;
+export const readPtsExportRow = (s) => {
+  const rawTime =
+    s?.rawTimeMs ??
+    s?.RawTimeMs ??
+    s?.originalTime ??
+    s?.OriginalTime ??
+    s?.time ??
+    s?.Time ??
+    s?.finalTimeMs ??
+    s?.FinalTimeMs ??
+    s?.ms;
+  // PTS exports store every time in milliseconds.
+  const ms = rawTime == null || rawTime === "" ? NaN : Number(rawTime);
+  if (!Number.isFinite(ms) || ms < 0) return null;
 
-  const endCell = () => {
-    row.push(cell.trim());
-    cell = "";
+  const penalty = normalizePenalty(s?.penalty ?? s?.Penalty ?? null);
+  const explicitRaw = Number(s?.rawTimeMs ?? s?.RawTimeMs ?? s?.originalTime ?? s?.OriginalTime ?? NaN);
+  return {
+    time: Number.isFinite(explicitRaw) ? explicitRaw : penalty === "+2" ? Math.max(0, ms - 2000) : ms,
+    penalty,
+    ms: dateOf(s),
+    scramble: String(s?.scramble ?? s?.Scramble ?? ""),
+    note: String(s?.note ?? s?.Note ?? ""),
+    tags: usableTags(s?.tags ?? s?.Tags),
+    event: s?.event ?? s?.Event ?? null,
   };
-  const endRow = () => {
-    endCell();
-    if (row.some((value) => value !== "")) rows.push(row);
-    row = [];
-  };
+};
 
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i += 1;
-      } else if (ch === '"') inQuotes = false;
-      else cell += ch;
-    } else if (ch === '"' && cell.trim() === "") {
-      cell = "";
-      inQuotes = true;
-    } else if (ch === delimiter) endCell();
-    else if (ch === "\n") endRow();
-    else if (ch !== "\r") cell += ch;
-  }
-  endRow();
-  return rows;
+export const delimiterFor = (firstLine) => {
+  const countOf = (ch) => String(firstLine || "").split(ch).length - 1;
+  return countOf("\t") > 0 ? "\t" : countOf(";") > countOf(",") ? ";" : ",";
 };
 
 // CSV / TSV / semicolon-separated, with a header row or as bare time;scramble;date columns.
-export const parseDelimited = (text, event) => {
-  const body = String(text || "").trim();
-  if (!body) return [];
+// Returns a function that takes each row of cells in turn. `isCsTimer` turns true on it when the
+// header is the one csTimer's "Export CSV" writes.
+export const createDelimitedRowReader = () => {
+  let columns = null;
 
-  const firstLine = body.split(/\r?\n/)[0] || "";
-  const countOf = (ch) => firstLine.split(ch).length - 1;
-  const delimiter = countOf("\t") > 0 ? "\t" : countOf(";") > countOf(",") ? ";" : ",";
-
-  const rows = splitDelimitedRows(body, delimiter);
-  if (!rows.length) return [];
-
-  const headers = rows[0].map((h) => h.trim().toLowerCase());
-  const idx = (...names) => {
-    for (const name of names) {
-      const i = headers.indexOf(name);
-      if (i >= 0) return i;
+  const readHeader = (cells) => {
+    const headers = cells.map((h) => h.trim().toLowerCase());
+    const idx = (...names) => {
+      for (const name of names) {
+        const i = headers.indexOf(name);
+        if (i >= 0) return i;
+      }
+      return -1;
+    };
+    const found = {
+      timeMs: idx("timems"),
+      time: idx("time"),
+      scramble: idx("scramble"),
+      note: idx("note", "notes", "comment"),
+      penalty: idx("penalty"),
+      event: idx("event", "puzzle"),
+      date: idx("datetime", "date", "createdat", "created_at", "timestampms", "timestamp", "ts"),
+    };
+    if (found.timeMs >= 0 || found.time >= 0) {
+      read.isCsTimer = headers[0] === "no." && found.scramble >= 0;
+      columns = found;
+      return true;
     }
-    return -1;
+    columns = { ...found, time: 0, scramble: 1, date: 2 };
+    return false;
   };
 
-  let iTimeMs = idx("timems");
-  let iTime = idx("time");
-  let iScramble = idx("scramble");
-  const iNote = idx("note", "notes", "comment");
-  const iPenalty = idx("penalty");
-  const iEvent = idx("event", "puzzle");
-  let iDate = idx("datetime", "date", "createdat", "created_at", "timestampms", "timestamp", "ts");
+  const read = (cells) => {
+    if (!columns && readHeader(cells)) return undefined;
+    const cellAt = (i) => (i >= 0 ? String(cells[i] ?? "").trim() : "");
 
-  let firstDataRow = 1;
-  if (iTimeMs < 0 && iTime < 0) {
-    // No header: only usable if the first column already reads as a time.
-    if (parseTimeCell(rows[0][0]).ms == null) return [];
-    firstDataRow = 0;
-    iTime = 0;
-    iScramble = 1;
-    iDate = 2;
-  }
+    const msCell = cellAt(columns.timeMs);
+    const time =
+      msCell !== "" && Number.isFinite(Number(msCell))
+        ? { ms: Number(msCell), penalty: null }
+        : parseTimeCell(cellAt(columns.time));
+    if (time.ms == null || time.ms < 0) return null;
 
-  const out = [];
-  for (let r = firstDataRow; r < rows.length; r++) {
-    const cols = rows[r];
-    const cellAt = (i) => (i >= 0 ? String(cols[i] ?? "").trim() : "");
-
-    let read = { ms: null, penalty: null };
-    if (cellAt(iTimeMs) !== "" && Number.isFinite(Number(cellAt(iTimeMs)))) {
-      read = { ms: Number(cellAt(iTimeMs)), penalty: null };
-    } else {
-      read = parseTimeCell(cellAt(iTime));
-    }
-    if (read.ms == null || read.ms < 0) continue;
-
-    const penalty = read.penalty || normalizePenalty(cellAt(iPenalty) || null);
-    // A +2 in the penalty column means the time column already includes it.
-    const rawMs = penalty === "+2" && !read.penalty ? Math.max(0, read.ms - 2000) : read.ms;
-
-    const dtMs = normalizeDate(cellAt(iDate) || null);
-
-    out.push({
-      time: rawMs,
-      originalTime: rawMs,
-      scramble: iScramble >= 0 ? String(cols[iScramble] ?? "").trim() : "",
+    const penalty = time.penalty || normalizePenalty(cellAt(columns.penalty) || null);
+    return {
+      // A +2 in the penalty column means the time column already includes it.
+      time: penalty === "+2" && !time.penalty ? Math.max(0, time.ms - 2000) : time.ms,
       penalty,
-      note: cellAt(iNote),
-      datetime: dtMs ? new Date(dtMs).toISOString() : new Date().toISOString(),
-      ...(dtMs ? {} : { _undated: true }),
-      tags: {},
-      event: cellAt(iEvent) || event,
-    });
-  }
-  return out;
+      ms: normalizeDate(cellAt(columns.date) || null) || 0,
+      scramble: cellAt(columns.scramble),
+      note: cellAt(columns.note),
+      tags: NO_TAGS,
+      event: cellAt(columns.event) || null,
+    };
+  };
+  read.isCsTimer = false;
+  return read;
 };
 
-export const parseCsTimer = (text, event) => {
-  const obj = parseJsonText(text);
-  const sessionKeys = Object.keys(obj).filter((k) => /^session\d+$/.test(k));
+// One line of the text csTimer shows (and copies) for a session or an average:
+//   12. (9.31+[comment])   R U R' ...   @2025-10-01 17:12:59
+// Best and worst are in brackets, multi-phase times follow an "=", and everything after the time
+// depends on the person's settings.
+const CSTIMER_TEXT_LINE =
+  /^\d+\.\s+(\()?((?:DNF(?:\([\d:.]+\))?)|[\d:.]+\+?)(?:=[\d:.+]+)?(?:\[(.*?)\])?\)?(?:\s{2,}(.*))?$/i;
+const CSTIMER_TEXT_DATE = /\s*@(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}|N\/A)\s*$/;
 
-  // session names + puzzle types from properties.sessionData (stringified JSON)
-  let sessionNameByNumber = {};
-  let sessionEventByNumber = {};
-  try {
-    const sessionDataRaw = obj?.properties?.sessionData;
-    const sd = typeof sessionDataRaw === "string" ? JSON.parse(sessionDataRaw) : sessionDataRaw;
-    for (const [num, info] of Object.entries(sd && typeof sd === "object" ? sd : {})) {
-      const name = info?.name;
-      if (name != null) sessionNameByNumber[num] = String(name);
-      // A session with no scrType is csTimer's default, 3x3.
-      if (info && typeof info === "object") {
-        sessionEventByNumber[num] = csTimerScrambleTypeToEvent(info?.opt?.scrType ?? "333");
+// Plain lines: "time | scramble | note", csTimer's session text, or times separated by commas.
+// Returns a function that takes each line and gives back the solves on it. `isCsTimer` turns true
+// on it at the first csTimer line, and `skipped` counts lines that weren't solves.
+export const createLineRowReader = () => {
+  let open = null; // a csTimer solve whose scramble may go on over the next lines (megaminx)
+
+  const solve = ({ ms, penalty }, extra = {}) => ({
+    time: ms,
+    penalty,
+    ms: 0,
+    scramble: "",
+    note: "",
+    tags: NO_TAGS,
+    event: null,
+    ...extra,
+  });
+
+  const takeDate = (target, text) => {
+    const date = text.match(CSTIMER_TEXT_DATE);
+    target.scramble = `${target.scramble}${target.scramble ? "\n" : ""}${text.replace(CSTIMER_TEXT_DATE, "").trim()}`;
+    if (date) target.ms = normalizeDate(date[1]) || 0;
+    open = date ? null : target;
+  };
+
+  const read = (rawLine) => {
+    const line = String(rawLine || "").trim();
+    if (!line) return [];
+
+    const csTimer = line.match(CSTIMER_TEXT_LINE);
+    if (csTimer) {
+      const time = parseTimeCell(csTimer[2]);
+      if (time.ms != null) {
+        read.isCsTimer = true;
+        const out = solve(time, { note: csTimer[3] || "" });
+        takeDate(out, csTimer[4] || "");
+        return [out];
       }
     }
-  } catch {
-    // ignore
-  }
 
-  const out = [];
-  for (const sk of sessionKeys) {
-    // Older csTimer exports hold each session as a JSON string rather than an array.
-    let sessionArr = obj[sk];
-    if (typeof sessionArr === "string") {
-      try {
-        sessionArr = JSON.parse(sessionArr);
-      } catch {
-        continue;
-      }
+    const parts = line.split("|").map((part) => part.trim());
+    const time = parseTimeCell(parts[0]);
+    if (time.ms != null) {
+      open = null;
+      return [solve(time, { scramble: parts[1] ?? "", note: parts.slice(2).join(" | ").trim() })];
     }
-    if (!Array.isArray(sessionArr) || sessionArr.length === 0) continue;
 
-    const sessionNum = sk.replace("session", "");
-    const prettySession =
-      String(sessionNameByNumber[sessionNum] ?? "").trim() || `Session ${sessionNum}`;
-    const sessionEvent = sessionEventByNumber[sessionNum] || null;
-
-    for (const row of sessionArr) {
-      if (!Array.isArray(row)) continue;
-
-      // row[0] typically [flag,timeMs]
-      const timePart = row[0];
-      const scramble = typeof row[1] === "string" ? row[1] : "";
-      const commentRaw = typeof row[2] === "string" ? row[2] : "";
-      const { note, tags } = parseCsTimerComment(commentRaw);
-
-      let ms = null;
-      let penalty = null;
-
-      if (Array.isArray(timePart) && typeof timePart[1] === "number") {
-        // timePart is [penaltyMs, timeMs]: 0 = clean, 2000 = +2, -1 = DNF. timeMs excludes the penalty.
-        ms = timePart[1];
-        const flag = Number(timePart[0]);
-        if (flag < 0) penalty = "DNF";
-        else if (flag > 0) penalty = "+2";
-      }
-
-      if (!Number.isFinite(ms) || ms < 0) continue;
-
-      // date is usually unix seconds in row[3]; very old exports leave it out or store 0.
-      const dtMs = normalizeDate(row[3]) || null;
-      const datetime = new Date(dtMs ?? Date.now()).toISOString();
-
-      out.push({
-        time: ms,
-        scramble,
-        penalty,
-        note,
-        datetime,
-        ...(dtMs ? {} : { _undated: true }),
-        tags,
-        originalTime: ms, // keep for your penalty system later if needed
-        event: sessionEvent || event || "333",
-        _importSource: "cstimer",
-        _importSourceKey: sk,
-        _importSessionName: prettySession,
-        _importEventDetected: !!sessionEvent,
-      });
+    // csTimer leaves out scrambles and dates when they're turned off: "9.31, (8.22), 10.11+, DNF".
+    const list = line.split(/[,\s]+/).filter(Boolean).map((part) => parseTimeCell(part.replace(/^\((.*)\)$/, "$1")));
+    if (list.length > 1 && list.every((item) => item.ms != null)) {
+      open = null;
+      return list.map((item) => solve(item));
     }
-  }
 
-  return out;
+    if (open && /^[A-Za-z0-9+\-'()/,\s]+(@.*)?$/.test(line)) {
+      takeDate(open, line);
+      return [];
+    }
+    open = null;
+    read.skipped += 1;
+    return [];
+  };
+  read.isCsTimer = false;
+  read.skipped = 0;
+  return read;
 };

@@ -37,12 +37,19 @@ export async function appendImportJobChunk(userID, jobID, { solves = [], sourceK
 
 // Background imports: stage every chunk (any order, safe to resend), then queue the job. The
 // server writes the solves and finalizes on its own; the page can close.
-export async function stageImportChunk(userID, jobID, index, solves) {
+// `body` is { data, gzip }: the request's JSON, already encoded by the import worker.
+export async function stageImportChunk(userID, jobID, body) {
   return apiPost(
     `/api/importJobs/${encodeURIComponent(userID)}/${encodeURIComponent(jobID)}/stage`,
-    { index, solves },
-    { gzip: true }
+    undefined,
+    { encoded: body }
   );
+}
+
+// { used, limit, isPaid }: how many solves this user has imported, and may.
+export async function getImportAllowance(userID) {
+  const res = await apiGet(`/api/importJobs/${encodeURIComponent(userID)}?limit=1&allowance=1`);
+  return res?.allowance || null;
 }
 
 export async function queueImportJob(userID, jobID, totalChunks) {

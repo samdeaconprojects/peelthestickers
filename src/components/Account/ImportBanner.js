@@ -6,6 +6,7 @@ import "../Offline/OfflineBanner.css";
 const DISMISSED_KEY = "pts:importBannerDismissed";
 const RECENT_MS = 24 * 60 * 60 * 1000;
 const ACTIVE_POLL_MS = 4000;
+const FAILED_POLL_MS = 15000;
 
 function readDismissed() {
   try {
@@ -45,8 +46,13 @@ export default function ImportBanner({ userID, isSignedIn }) {
   const [etaSeconds, setEtaSeconds] = useState(null);
   const timerRef = useRef(null);
 
+  // Resolves to when to look again, or 0 for not until something changes.
+  const activeRef = useRef(false);
   const refresh = useCallback(async () => {
-    if (!userID || !isSignedIn) return null;
+    if (!userID || !isSignedIn) {
+      activeRef.current = false;
+      return 0;
+    }
     try {
       const res = await listImportJobs(userID, 5);
       const items = (res?.items || []).filter((j) => j?.mode === "background");
@@ -73,17 +79,20 @@ export default function ImportBanner({ userID, isSignedIn }) {
       } else {
         setEtaSeconds(null);
       }
-      return active || null;
+      activeRef.current = !!active;
+      return active ? ACTIVE_POLL_MS : 0;
     } catch {
-      return null;
+      // Offline, or the server is restarting: the import carries on without us, so keep asking.
+      return activeRef.current ? FAILED_POLL_MS : 0;
     }
   }, [userID, isSignedIn]);
 
   // Poll while an import is running; otherwise check once and when one is queued.
   const poll = useCallback(async () => {
     clearTimeout(timerRef.current);
-    const active = await refresh();
-    if (active) timerRef.current = setTimeout(poll, ACTIVE_POLL_MS);
+    const again = await refresh();
+    clearTimeout(timerRef.current);
+    if (again) timerRef.current = setTimeout(poll, again);
   }, [refresh]);
 
   useEffect(() => {

@@ -50,11 +50,9 @@ import { updateUser } from "../../services/updateUser";
 import { getSolveWindowFromStart } from "../../services/getSolveWindow";
 
 import ImportSolvesModal from "./ImportSolvesModal";
-import { chunkImportSolves } from "../../utils/importParsers";
 import { buildExportJsonParts, serializeSolvesPage } from "../../utils/exportJson";
 import ExportDataModal from "./ExportDataModal";
-import { createImportJob, queueImportJob, stageImportChunk } from "../../services/importJobs";
-import { createSession } from "../../services/createSession";
+import { runImport } from "../../services/runImport";
 import { getUser } from "../../services/getUser";
 import { getCustomEvents } from "../../services/getCustomEvents";
 import { getSessions as fetchSessionsList } from "../../services/getSessions";
@@ -177,47 +175,6 @@ function formatShareTime(value) {
 
 function clampNumber(value, min, max) {
   return Math.min(max, Math.max(min, value));
-}
-
-function buildImportSourceKey({
-  detectedFormat = "unknown",
-  destinationKind = "existing",
-  destinationSessionID = "",
-  destinationSessionName = "",
-  solves = [],
-}) {
-  let hash = 2166136261;
-  const push = (value) => {
-    const text = String(value ?? "");
-    for (let i = 0; i < text.length; i += 1) {
-      hash ^= text.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-  };
-
-  push(detectedFormat);
-  push(destinationKind);
-  push(destinationSessionID);
-  push(destinationSessionName);
-  push(Array.isArray(solves) ? solves.length : 0);
-
-  for (const solve of Array.isArray(solves) ? solves : []) {
-    push(solve?.event || "");
-    push(solve?.sessionID || solve?._importSessionID || "");
-    push(solve?._importSessionName || "");
-    push(solve?.datetime || "");
-    push(solve?.time ?? solve?.originalTime ?? "");
-    push(solve?.penalty ?? "");
-    push(solve?.scramble || "");
-    push(solve?.note || "");
-    const tags = solve?.tags && typeof solve.tags === "object" ? solve.tags : {};
-    for (const key of Object.keys(tags).sort((a, b) => a.localeCompare(b))) {
-      push(key);
-      push(tags[key]);
-    }
-  }
-
-  return `src_${String(hash >>> 0).padStart(10, "0")}`;
 }
 
 const DATE_SCOPED_COMMIT_INTERVAL_MS = 3000;
@@ -1871,6 +1828,7 @@ function Stats({
   saveToProfile,
   saveStatToProfile = null,
   onTagColorsChange = null,
+  onTagsUsed = null,
   onSettingsContextChange,
   recomputeRequest = 0,
   importRequest = 0,
@@ -6222,283 +6180,36 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     warnBeforeSolveScan,
   ]);
 
-  const slugify = (s) =>
-    String(s || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9-_]/g, "");
-
-  const createImportSession = useCallback(
-    async (evUpper, desiredName) => {
-      const userID = user?.UserID;
-      if (!userID) throw new Error("No user");
-
-      const cleanEvent = String(evUpper || "").toUpperCase();
-      const baseName = String(desiredName || "").trim() || `Import ${new Date().toLocaleString()}`;
-      const sid = `import_${slugify(baseName)}_${Date.now()}`;
-
-      try {
-        await runDb("Creating import session", () =>
-          createSession(userID, cleanEvent, sid, baseName)
-        );
-      } catch (e) {
-        try {
-          await runDb(
-            "Creating import session",
-            () => createSession(userID, cleanEvent, baseName),
-            { minLoadingMs: 400 }
-          );
-        } catch (e2) {
-          console.error("createImportSession failed:", e, e2);
-          throw e2;
-        }
-      }
-
-      return sid;
-    },
-    [runDb, user?.UserID]
-  );
-
-  // Staging a chunk is idempotent on the server, so a dropped request is safe to repeat; ride out
-  // a dropped connection or a busy server for about two minutes.
-  const sendImportChunk = useCallback(
-    async (jobID, index, solves) => {
-      const userID = user?.UserID;
-      for (let attempt = 0; ; attempt += 1) {
-        try {
-          return await stageImportChunk(userID, jobID, index, solves);
-        } catch (err) {
-          const status = Number(err?.status);
-          const retryable = err?.isNetworkError || !status || status >= 500 || status === 429;
-          if (!retryable || attempt >= 6) throw err;
-          await new Promise((resolve) => setTimeout(resolve, Math.min(30000, 2000 * 2 ** attempt)));
-        }
-      }
-    },
-    [user?.UserID]
-  );
-
+  // Rejects with a message for the modal to show, which stays open on what was chosen.
   const handleImportSolves = useCallback(
-    async ({ parsedSolves, detectedFormat }) => {
+    async ({ reader, plan, format }) => {
       const userID = user?.UserID;
-      if (!userID) return;
-      if (isAllEventsMode) return;
-
-      const fallbackSessionID = isAllSessionsMode ? "main" : String(sessionId || "main");
-
-      const normalized = (parsedSolves || [])
-        .map((s) => {
-          const ev = String(s.event || statsEvent || "").toUpperCase();
-          const time = Number(s.time);
-          if (!Number.isFinite(time) || time < 0) return null;
-
-          return {
-            time,
-            scramble: s.scramble || "",
-            event: ev,
-            penalty: s.penalty ?? null,
-            note: s.note ?? "",
-            datetime: s.datetime || new Date().toISOString(),
-            tags: {
-              SolveSource: String(s?.tags?.SolveSource || "").trim() || "Import",
-              ...(s.tags || {}),
-            },
-            originalTime: s.originalTime ?? undefined,
-            _importSessionID: s?._importSessionID ? String(s._importSessionID) : undefined,
-            _importSessionName: s?._importSessionName ? String(s._importSessionName) : undefined,
-            _importSessionOpts:
-              s?._importSessionOpts && typeof s._importSessionOpts === "object"
-                ? s._importSessionOpts
-                : undefined,
-          };
-        })
-        .filter(Boolean);
-
-      if (normalized.length === 0) return;
-
-      const isPtsExportImport = detectedFormat === "pts-export";
-
-      // The modal tags each solve with _importSessionID (use that session, creating it when a
-      // name comes with it) or just _importSessionName (reuse that event's session by name, or create it).
-      const importGroups = new Map();
-      for (const s of normalized) {
-        const ev = s.event;
-        const importSessionName = s._importSessionName ? String(s._importSessionName).trim() : "";
-        const importSessionID = s._importSessionID
-          ? String(s._importSessionID)
-          : importSessionName
-            ? ""
-            : fallbackSessionID;
-        const key = importSessionID
-          ? `${ev}::id::${importSessionID}`
-          : `${ev}::name::${importSessionName.toLowerCase()}`;
-        if (!importGroups.has(key)) {
-          importGroups.set(key, {
-            ev,
-            importSessionID,
-            importSessionName,
-            importSessionOpts: s._importSessionOpts || {},
-            solves: [],
-          });
-        }
-        importGroups.get(key).solves.push(s);
-      }
+      if (!userID) throw new Error("Sign in to import solves.");
 
       setImportBusy(true);
-      setImportProgress({
-        phase: "starting",
-        completed: 0,
-        total: normalized.length,
-        label: `Preparing import (0/${normalized.length})`,
-      });
+      setImportProgress(null);
       try {
-        await runDb("Importing solves", async () => {
-          const sourceKey = buildImportSourceKey({
-            detectedFormat: detectedFormat || "unknown",
-            destinationSessionID: fallbackSessionID,
-            solves: normalized,
-          });
-
-          const preparedGroups = [];
-          const overallTotal = normalized.length;
-          let totalChunks = 0;
-
-          for (const group of importGroups.values()) {
-            const { ev, solves: solvesForEv, importSessionID, importSessionName, importSessionOpts } = group;
-            let destSessionForThisEvent = fallbackSessionID;
-            const sessionsForGroupEvent = (sessionsList || []).filter(
-              (session) => String(session?.Event || "").toUpperCase() === ev
-            );
-
-            if (importSessionID) {
-              const existingSession = sessionsForGroupEvent.find(
-                (session) => String(session?.SessionID || "main") === importSessionID
-              );
-
-              if (!existingSession && importSessionName) {
-                await runDb("Creating import session", () =>
-                  createSession(userID, ev, importSessionID, importSessionName, importSessionOpts || {})
-                );
-              }
-
-              destSessionForThisEvent = importSessionID;
-            } else {
-              const wantedName = importSessionName.toLowerCase();
-              const namedSession = sessionsForGroupEvent.find(
-                (session) =>
-                  String(session?.SessionName || session?.Name || "").trim().toLowerCase() === wantedName
-              );
-
-              destSessionForThisEvent = namedSession
-                ? String(namedSession.SessionID || "main")
-                : await createImportSession(ev, importSessionName);
-            }
-
-            const cleanSolves = solvesForEv.map((solve, index) => {
-              const clean = { ...solve };
-              delete clean._importSessionID;
-              delete clean._importSessionName;
-              delete clean._importSessionOpts;
-              clean.event = ev;
-              clean.sessionID = destSessionForThisEvent;
-              clean.importOrdinal = index;
-              return clean;
-            });
-
-            const chunks = chunkImportSolves(cleanSolves);
-            totalChunks += chunks.length;
-            preparedGroups.push({
-              ev,
-              destSessionForThisEvent,
-              chunks,
-            });
-          }
-
-          const createRes = await createImportJob({
-            userID,
-            format: detectedFormat || "unknown",
-            sourceKey,
-            totalSolves: overallTotal,
-            totalChunks,
-            label: `Import ${detectedFormat || "solves"}`,
-            metadata: {
-              sourceFormat: detectedFormat || "unknown",
-              scope: isPtsExportImport ? "pts-export" : "single-target",
-            },
-          });
-
-          const jobID = createRes?.job?.jobID;
-          if (!jobID) throw new Error("Failed to create import job");
-
-          // Upload every chunk to the server's staging area, a few at a time, then queue the job.
-          // From there the server writes and finalizes on its own (about 170 solves a second on
-          // DynamoDB), so the user can keep solving or close the page; ImportBanner shows progress.
-          const allChunks = preparedGroups.flatMap((group) => group.chunks);
-          let uploaded = 0;
-          let nextChunk = 0;
-          let uploadError = null;
-          const uploadWorker = async () => {
-            while (!uploadError && nextChunk < allChunks.length) {
-              const index = nextChunk++;
-              try {
-                await sendImportChunk(jobID, index, allChunks[index]);
-              } catch (err) {
-                uploadError = err;
-                return;
-              }
-              uploaded += allChunks[index].length;
-              setImportProgress({
-                phase: "uploading",
-                completed: uploaded,
-                total: overallTotal,
-                label: `Uploading solves... (${uploaded}/${overallTotal})`,
-              });
-            }
-          };
-          await Promise.all(Array.from({ length: Math.min(3, allChunks.length) }, uploadWorker));
-          if (uploadError) {
-            throw new Error(
-              `Upload stopped after ${uploaded} of ${overallTotal} solves: ${
-                uploadError?.message || "upload failed"
-              }. Nothing was imported; run the import again.`
-            );
-          }
-
-          await queueImportJob(userID, jobID, allChunks.length);
-          window.dispatchEvent(new CustomEvent("pts:import-queued", { detail: { jobID } }));
-
-          try {
-            const refreshedSessions = await fetchSessionsList(userID);
-            onSessionsListRefresh?.(refreshedSessions);
-          } catch (err) {
-            console.warn("Failed to refresh sessions list after import", err);
-          }
-
-          // The solves themselves arrive as the server writes them; it sends a sync when done.
-          setShowImport(false);
-        });
-      } catch (e) {
-        console.error("Import failed:", e);
-        alert(String(e?.message || "Import failed."));
+        const { groups } = await runDb("Importing solves", () =>
+          runImport({ userID, reader, plan, format, sessionsList, onProgress: setImportProgress })
+        );
+        onTagsUsed?.(
+          groups.flatMap(({ event }) => [{ event, tags: plan.tags }]).concat(
+            Object.values(plan.choices).filter((choice) => !choice.skip).map(({ event, tags }) => ({ event, tags }))
+          )
+        );
+        try {
+          onSessionsListRefresh?.(await fetchSessionsList(userID));
+        } catch (err) {
+          console.warn("Failed to refresh sessions list after import", err);
+        }
+        // The solves themselves arrive as the server writes them; it sends a sync when done.
+        setShowImport(false);
       } finally {
         setImportBusy(false);
         setImportProgress(null);
       }
     },
-    [
-      user?.UserID,
-      statsEvent,
-      sessionId,
-      setSessions,
-      createImportSession,
-      sendImportChunk,
-      isAllEventsMode,
-      isAllSessionsMode,
-      onSessionsListRefresh,
-      sessionsList,
-      runDb,
-    ]
+    [user?.UserID, sessionsList, onSessionsListRefresh, onTagsUsed, runDb]
   );
 
   const downloadJsonFile = useCallback((filename, parts) => {
@@ -8802,7 +8513,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
       sessionLabel: isAllEventsMode ? "Pick a specific event first" : selectedSessionDisplay,
       isAllEventsMode,
       canRecomputeOverall: readOnly ? false : canRecomputeOverall,
-      canImport: !readOnly && !!user?.UserID && !importBusy && !isAllEventsMode,
+      canImport: !readOnly && !!user?.UserID && !importBusy,
       canExport: !readOnly && !!user?.UserID && !exportBusy,
       loadingOverallStats,
       recomputeStatusText,
@@ -8838,24 +8549,26 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
     handleRecomputeOverall();
   }, [recomputeRequest, handleRecomputeOverall]);
 
+  const canOpenImport = !readOnly && !!user?.UserID && !importBusy;
+  const openImport = useMemo(() => (canOpenImport ? () => setShowImport(true) : null), [canOpenImport]);
+
   useEffect(() => {
     if (!(Number(importRequest) > 0)) return;
     if (importRequest === importRequestRef.current) return;
     importRequestRef.current = importRequest;
-    if (!user?.UserID || importBusy || isAllEventsMode) return;
+    if (!user?.UserID || importBusy) return;
     setShowImport(true);
-  }, [importRequest, user?.UserID, importBusy, isAllEventsMode]);
+  }, [importRequest, user?.UserID, importBusy]);
 
   useEffect(() => {
     if (!forceShowImportModal) return;
-    if (!user?.UserID || importBusy || isAllEventsMode) return;
+    if (!user?.UserID || importBusy) return;
     setShowImport(true);
     onImportModalOpenHandled?.();
   }, [
     forceShowImportModal,
     user?.UserID,
     importBusy,
-    isAllEventsMode,
     onImportModalOpenHandled,
   ]);
 
@@ -10739,6 +10452,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     {...bindCardFocus(cardDefinitions[0]?.id)}
                   >
                     <StatsSummary
+                      onImport={openImport}
                       scopeSolveTotal={overallCount}
                       hideOverall
                       solves={summaryCurrentSolves}
@@ -10776,6 +10490,7 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
                     {...bindCardFocus(cardDefinitions.find((item) => item.key === "summary-current")?.id)}
                   >
           <StatsSummaryCurrent
+            onImport={openImport}
             scopeSolveTotal={overallCount}
             solves={summaryCurrentSolves}
             overallStats={renderedOverallStats}
@@ -11759,15 +11474,16 @@ const [scopeModalSection, setScopeModalSection] = useState("event");  const comp
 
       {showImport && (
         <ImportSolvesModal
-          event={String(statsEvent || "").toUpperCase()}
-          sessionID={String(sessionId || "main")}
+          userID={user?.UserID}
+          event={String((isAllEventsMode ? currentEvent : statsEvent) || "333").toUpperCase()}
+          sessionsList={sessionsList}
+          eventOptions={baseEventOptions}
+          tagConfig={safeTagConfig}
+          tagCatalog={tagCatalog}
           onClose={() => setShowImport(false)}
           onImport={handleImportSolves}
           busy={importBusy}
-          importProgress={importProgress}
-          sessionsForEvent={sessionsForEvent.filter((s) => s.SessionID !== ALL_SESSIONS)}
-          eventOptions={baseEventOptions}
-          defaultDestination={{ kind: "existing", sessionName: "" }}
+          progress={importProgress}
         />
       )}
 

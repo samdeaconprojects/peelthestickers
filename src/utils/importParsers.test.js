@@ -1,176 +1,60 @@
-import { chunkImportSolves, dedupeAndStabilize, detectFormat, parseCsTimer } from "./importParsers";
+import { csTimerScrambleTypeInfo, detectTextFormat, eventFromScramble, normalizeDate } from "./importParsers";
 
-const csTimer = (sessions, sessionData) =>
-  JSON.stringify({
-    ...sessions,
-    ...(sessionData ? { properties: { sessionData: JSON.stringify(sessionData) } } : {}),
-  });
-
-const row = (ms, date, flag = 0, scramble = "R U", comment = "") => [[flag, ms], scramble, comment, date];
-
-describe("parseCsTimer", () => {
-  test("reads penalties, excluding the penalty from the time", () => {
-    const rows = parseCsTimer(
-      csTimer({ session1: [row(9000, 1500000000), row(9000, 1500000001, 2000), row(9000, 1500000002, -1)] }),
-      "333"
-    );
-    expect(rows.map((r) => [r.time, r.penalty])).toEqual([
-      [9000, null],
-      [9000, "+2"],
-      [9000, "DNF"],
-    ]);
-  });
-
-  test("uses the total time of multi-phase solves", () => {
-    const rows = parseCsTimer(csTimer({ session1: [[[0, 9000, 3000, 1000], "R", "", 1500000000]] }), "333");
-    expect(rows[0].time).toBe(9000);
-  });
-
-  test("reads sessions stored as JSON strings", () => {
-    const rows = parseCsTimer(csTimer({ session1: JSON.stringify([row(1000, 1500000000)]) }), "333");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].time).toBe(1000);
-  });
-
-  test("skips a session whose string is not JSON", () => {
-    expect(parseCsTimer(csTimer({ session1: "not json", session2: [row(1000, 1500000000)] }), "333")).toHaveLength(1);
-  });
-
-  test("accepts a leading byte order mark", () => {
-    expect(parseCsTimer(`﻿${csTimer({ session1: [row(1000, 1500000000)] })}`, "333")).toHaveLength(1);
-  });
-
-  test.each([
-    ["missing", [[0, 1000], "R", ""]],
-    ["zero", [[0, 1000], "R", "", 0]],
-  ])("marks a solve with a %s date as undated instead of dating it 1970", (_, solve) => {
-    const [parsed] = parseCsTimer(csTimer({ session1: [solve] }), "333");
-    expect(parsed._undated).toBe(true);
-    expect(new Date(parsed.datetime).getFullYear()).toBeGreaterThan(2000);
-  });
-
-  test("drops rows without a usable time", () => {
-    const rows = parseCsTimer(
-      csTimer({ session1: [[[0, null], "R", "", 1500000000], [[0, -5], "R", "", 1500000001], "junk"] }),
-      "333"
-    );
-    expect(rows).toHaveLength(0);
-  });
-
-  test("maps scramble types to events and falls back to the viewed event", () => {
-    const rows = parseCsTimer(
-      csTimer(
-        { session1: [row(1000, 1500000000)], session2: [row(1000, 1500000001)], session3: [row(1000, 1500000002)] },
-        { 1: { name: "OH", opt: { scrType: "333oh" } }, 2: { name: 7, opt: {} }, 3: { name: "PLL", opt: { scrType: "pll" } } }
-      ),
-      "444"
-    );
-    expect(rows.map((r) => [r._importSessionName, r.event, r._importEventDetected])).toEqual([
-      ["OH", "333OH", true],
-      ["7", "333", true],
-      ["PLL", "444", false],
-    ]);
-  });
+test.each([
+  ["333", "333", false],
+  ["333oh", "333OH", false],
+  ["r3ni", "MBLD", false],
+  ["444wca", "444", false],
+  ["mgmp", "MEGAMINX", false],
+  ["skb", "SKEWB", false],
+  ["ftoso", "FTO", false],
+  ["pll", "333", true],
+  ["zbll", "333", true],
+  ["222eg1", "222", true],
+  ["RrUu", "444", true],
+  ["pyrl4e", "PYRAMINX", true],
+  ["gearso", null, false],
+  ["input", null, false],
+])("csTimer scramble type %s", (type, event, practice) => {
+  expect(csTimerScrambleTypeInfo(type)).toEqual({ event, practice });
 });
 
-describe("chunkImportSolves", () => {
-  const solves = (count, note = "") => Array.from({ length: count }, () => ({ scramble: "R U", note }));
-
-  test("caps chunks by count and keeps every solve in order", () => {
-    const input = solves(3501);
-    const chunks = chunkImportSolves(input);
-    expect(chunks.map((c) => c.length)).toEqual([1500, 1500, 501]);
-    expect(chunks.flat()).toEqual(input);
-  });
-
-  test("makes chunks smaller when notes are long", () => {
-    const chunks = chunkImportSolves(solves(1500, "x".repeat(20000)));
-    expect(chunks.length).toBeGreaterThan(1);
-    for (const chunk of chunks) {
-      const chars = chunk.reduce((n, s) => n + s.note.length, 0);
-      expect(chars).toBeLessThanOrEqual(6000000);
-    }
-  });
-
-  test("still sends a single solve larger than the cap", () => {
-    expect(chunkImportSolves(solves(1, "x".repeat(7000000)))).toHaveLength(1);
-  });
-
-  test("returns nothing for no solves", () => {
-    expect(chunkImportSolves([])).toEqual([]);
-  });
+test.each([
+  ["R U2 F' R2 U F2 R' U2 F", "222"],
+  ["L2 D2 L2 U' R2 U' B2 L2 D R2 U' F' L2 D L' U F R2 U2", "333"],
+  [`${"R Uw2 F' ".repeat(14)}R U`, "444"],
+  [`${"R Uw2 F' ".repeat(20)}`, "555"],
+  [`${"R 3Uw2 F' Bw ".repeat(20)}`, "666"],
+  [`${"R 3Uw2 F' Bw ".repeat(25)}`, "777"],
+  ["(1,0) / (-3,3) / (2,-1)", "SQ1"],
+  ["(1, 0)/ (3, 3)/", "SQ1"],
+  ["R++ D-- R++ D-- U'", "MEGAMINX"],
+  ["U R' L B' U' R L' U l r' b", "PYRAMINX"],
+  ["U R' L B' U' R L' U", null],
+  ["", null],
+  ["warm up", null],
+])("scramble %j is for %s", (scramble, event) => {
+  expect(eventFromScramble(scramble)).toBe(event);
 });
 
-describe("detectFormat", () => {
-  test("recognises a csTimer export", () => {
-    expect(detectFormat(csTimer({ session1: [] }))).toBe("cstimer");
-    expect(detectFormat(`﻿${csTimer({ session1: [] })}`)).toBe("cstimer");
-  });
+test.each([
+  ["", "empty"],
+  ["\uFEFF {}", "json"],
+  ["[1]", "json"],
+  ["No.;Time;Comment;Scramble;Date", "csv"],
+  ["time,scramble", "csv"],
+  ["9.31\tR U", "csv"],
+  ['"12.34";"R U"', "csv"],
+  ["DNF(9.31);R U", "csv"],
+  ["9.31, 8.22, 7.10", "lines"],
+  ["9.31 | R U", "lines"],
+])("%j looks like %s", (text, format) => {
+  expect(detectTextFormat(text)).toBe(format);
 });
 
-describe("dedupeAndStabilize", () => {
-  const parse = (sessions) => parseCsTimer(csTimer(sessions), "333");
-
-  test("sorts by date and drops exact repeats", () => {
-    const out = dedupeAndStabilize(
-      parse({ session1: [row(2000, 1500000002), row(1000, 1500000001), row(1000, 1500000001)] }),
-      "333"
-    );
-    expect(out.map((s) => s.time)).toEqual([1000, 2000]);
-  });
-
-  test("keeps repeats of undated solves, which can't be told apart", () => {
-    const out = dedupeAndStabilize(parse({ session1: [[[0, 1000], "R", ""], [[0, 1000], "R", ""]] }), "333");
-    expect(out).toHaveLength(2);
-  });
-
-  test("dates undated csTimer solves just before the session's oldest dated one, in file order", () => {
-    const out = dedupeAndStabilize(
-      parse({ session1: [[[0, 1000], "A", ""], [[0, 1001], "B", ""], row(2000, 1500000000), row(3000, 1500000100)] }),
-      "333"
-    );
-    expect(out.map((s) => s.time)).toEqual([1000, 1001, 2000, 3000]);
-    expect(out[0].datetime).toBe(new Date(1500000000 * 1000 - 2000).toISOString());
-    expect(out[1].datetime).toBe(new Date(1500000000 * 1000 - 1000).toISOString());
-  });
-
-  test("dates a csTimer session with no dates at all before 2000, the same way every time", () => {
-    const rows = { session1: [[[0, 1000], "A", ""], [[0, 1001], "B", ""]] };
-    const first = dedupeAndStabilize(parse(rows), "333");
-    const again = dedupeAndStabilize(parse(rows), "333");
-    expect(first.map((s) => s.datetime)).toEqual(again.map((s) => s.datetime));
-    expect(Date.parse(first[1].datetime)).toBeLessThan(Date.UTC(2000, 0, 1));
-  });
-
-  test("gives solves in the same second distinct stamps", () => {
-    const out = dedupeAndStabilize(
-      parse({ session1: [row(1000, 1500000000), row(1001, 1500000000), row(1002, 1500000000)] }),
-      "333"
-    );
-    expect(new Set(out.map((s) => s.datetime)).size).toBe(3);
-  });
-
-  test("stamps don't depend on which other sessions are imported, so re-imports dedupe", () => {
-    const session1 = [row(1000, 1500000000)];
-    const session2 = [row(2000, 1500000000, 0, "U")];
-    const together = dedupeAndStabilize(parse({ session1, session2 }), "333");
-    const alone = dedupeAndStabilize(parse({ session2 }), "333");
-    expect(together.find((s) => s.time === 2000).datetime).toBe(alone[0].datetime);
-  });
-
-  test("sorts a large unsorted import quickly and keeps every solve", () => {
-    const solves = Array.from({ length: 200000 }, (_, i) => ({
-      time: i,
-      scramble: "",
-      note: "",
-      penalty: null,
-      event: "333",
-      datetime: new Date(1400000000000 + ((i * 7919) % 200000) * 1000).toISOString(),
-    }));
-    const startedAt = Date.now();
-    const out = dedupeAndStabilize(solves, "333");
-    expect(out).toHaveLength(200000);
-    expect(out[0].datetime < out[199999].datetime).toBe(true);
-    expect(Date.now() - startedAt).toBeLessThan(5000);
-  });
+test("reads the dates csTimer and spreadsheets write", () => {
+  expect(normalizeDate("2025-10-01 17:12:59")).toBe(new Date(2025, 9, 1, 17, 12, 59).getTime());
+  expect(normalizeDate("N/A")).toBeNull();
+  expect(normalizeDate(1500000000)).toBe(1500000000000);
+  expect(normalizeDate("2026-01-02")).toBe(Date.UTC(2026, 0, 2, 12));
 });

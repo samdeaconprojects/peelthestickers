@@ -9,7 +9,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 
-const { getTrimCountForWindow, computeWindowAverageMs } = require("./ptsCore");
+const { getTrimCountForWindow, computeWindowAverageMs, createRollingAverage } = require("./ptsCore");
 
 function solve(rawTimeMs, penalty) {
   return { RawTimeMs: rawTimeMs, Penalty: penalty || null };
@@ -68,4 +68,23 @@ test("one more DNF than trimmed slots makes the average a DNF", () => {
     Infinity
   );
   assert.strictEqual(computeWindowAverageMs([...ramp(94), ...dnfs(6)]), Infinity);
+});
+
+test("the rolling average gives the same value as working each window out on its own", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (const dnfRate of [0, 0.03, 0.2]) {
+    // A narrow spread, so windows are full of equal times.
+    const solves = Array.from({ length: 1300 }, () =>
+      random() < dnfRate ? solve(0, "DNF") : solve(9000 + Math.floor(random() * 400), random() < 0.05 ? "+2" : null)
+    );
+    for (const size of [5, 12, 25, 50, 100, 1000]) {
+      const push = createRollingAverage(size);
+      solves.forEach((entry, i) => {
+        const value = push(entry);
+        const expected = i < size - 1 ? Infinity : computeWindowAverageMs(solves.slice(i - size + 1, i + 1));
+        assert.strictEqual(value, expected, `Ao${size} ending at ${i}, DNF rate ${dnfRate}`);
+      });
+    }
+  }
 });

@@ -1775,6 +1775,7 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
   toneColor = "",
   rival = null,
   scopeSolveTotal = null,
+  onImport = null,
 }) {
   const [timeTrendMode, setTimeTrendMode] = useState("average");
   const view = useCurrentViewSummary({
@@ -1865,6 +1866,11 @@ export const StatsSummaryCurrent = React.memo(function StatsSummaryCurrent({
       >
         <div className="statsSummaryEmpty">
           {effectiveViewMode === "time" ? "No solves available for the selected day" : "No solves available"}
+          {onImport && !loading && effectiveViewMode !== "time" && !selectedTagPills.length ? (
+            <button type="button" className="statsSummaryEmptyImport" onClick={onImport}>
+              Import from csTimer or a file
+            </button>
+          ) : null}
         </div>
       </section>
     );

@@ -85,19 +85,8 @@ function logApiRequest(stage, meta) {
   console.log(prefix, meta);
 }
 
-// Gzips a JSON body where the browser can (CompressionStream); the API inflates it. Import
-// chunks shrink about 5x, which is most of an import's upload time on a slow connection.
-async function gzipJson(value) {
-  if (typeof CompressionStream === "undefined" || typeof Blob === "undefined") return null;
-  try {
-    const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream("gzip"));
-    return await new Response(stream).arrayBuffer();
-  } catch {
-    return null;
-  }
-}
-
-async function request(method, path, body, { gzip = false } = {}) {
+// `encoded` is a JSON body made ahead of time, { data, gzip }, sent as it is (the API inflates it).
+async function request(method, path, body, { encoded = null } = {}) {
   const url = toApiUrl(path);
   const requestID = `${method}-${Date.now()}-${++apiRequestCounter}`;
   const startedAt = Date.now();
@@ -110,15 +99,13 @@ async function request(method, path, body, { gzip = false } = {}) {
   const token = getAuthToken();
   if (token) options.headers.Authorization = `Bearer ${token}`;
 
-  if (typeof body !== "undefined") {
+  if (encoded) {
     options.headers["Content-Type"] = "application/json";
-    const compressed = gzip ? await gzipJson(body ?? {}) : null;
-    if (compressed) {
-      options.headers["Content-Encoding"] = "gzip";
-      options.body = compressed;
-    } else {
-      options.body = JSON.stringify(body ?? {});
-    }
+    if (encoded.gzip) options.headers["Content-Encoding"] = "gzip";
+    options.body = encoded.data;
+  } else if (typeof body !== "undefined") {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body ?? {});
   }
 
   let res;

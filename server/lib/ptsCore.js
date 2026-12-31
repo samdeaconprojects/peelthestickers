@@ -54,10 +54,15 @@ function normalizeSessionID(sessionID) {
   return sid;
 }
 
+// Checking a zone builds a formatter, and bulk recomputes ask about the same one for every solve.
+// Capped because the names can come from clients.
+const checkedTimeZones = new Map();
 function normalizeTimeZone(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
+  if (checkedTimeZones.has(raw)) return checkedTimeZones.get(raw);
 
+  let zone = raw;
   try {
     Intl.DateTimeFormat("en-CA", {
       timeZone: raw,
@@ -65,10 +70,12 @@ function normalizeTimeZone(value) {
       month: "2-digit",
       day: "2-digit",
     }).format(new Date());
-    return raw;
   } catch {
-    return "";
+    zone = "";
   }
+  if (checkedTimeZones.size >= 500) checkedTimeZones.clear();
+  checkedTimeZones.set(raw, zone);
+  return zone;
 }
 
 function getDayBucketTimeZone(value) {
@@ -259,6 +266,58 @@ function computeWindowAverageMs(solvesSlice) {
   const avg = sum / trimmed.length;
 
   return Number.isFinite(avg) ? Math.round(avg) : Infinity;
+}
+
+// computeWindowAverageMs for every window of a list in turn: push each solve and get the value of
+// the window ending there (Infinity while it is short, or a DNF). Keeps the window sorted instead
+// of sorting it again per solve, which is most of the work at Ao1000 over a long history.
+function createRollingAverage(windowSize) {
+  const size = Number(windowSize);
+  const trimCount = getTrimCountForWindow(size);
+  const recent = new Float64Array(size); // ring buffer, oldest at `count % size` once full
+  const sorted = new Float64Array(size + 1);
+  let count = 0;
+  let length = 0;
+  let dnfCount = 0;
+
+  // First position whose time is >= ms.
+  const positionOf = (ms) => {
+    let low = 0;
+    let high = length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (sorted[mid] < ms) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+
+  return function push(solve) {
+    const slot = count % size;
+    if (count >= size) {
+      const outgoing = recent[slot];
+      const at = positionOf(outgoing);
+      sorted.copyWithin(at, at + 1, length);
+      length -= 1;
+      if (outgoing === Infinity) dnfCount -= 1;
+    }
+
+    const ms = getSortTimeMsForStats(solve);
+    const at = positionOf(ms);
+    sorted.copyWithin(at + 1, at, length);
+    sorted[at] = ms;
+    length += 1;
+    if (ms === Infinity) dnfCount += 1;
+    recent[slot] = ms;
+    count += 1;
+
+    if (length < size || dnfCount > trimCount) return Infinity;
+    const end = size - trimCount;
+    let sum = 0;
+    for (let i = trimCount; i < end; i += 1) sum += sorted[i];
+    const avg = sum / (end - trimCount);
+    return Number.isFinite(avg) ? Math.round(avg) : Infinity;
+  };
 }
 
 const MEAN_DNF_TOLERANCE_PERCENT = 0.05;
@@ -604,12 +663,13 @@ function bestAoForWindow(solves, n) {
 
   let best = null;
   let bestStart = null;
-  for (let i = 0; i <= solves.length - n; i++) {
-    const avg = computeWindowAverageMs(solves.slice(i, i + n));
+  const push = createRollingAverage(n);
+  for (let end = 0; end < solves.length; end++) {
+    const avg = push(solves[end]);
     if (!Number.isFinite(avg)) continue;
     if (best === null || avg < best) {
       best = avg;
-      bestStart = solves[i]?.SK || null;
+      bestStart = solves[end - n + 1]?.SK || null;
     }
   }
 
@@ -1747,6 +1807,7 @@ async function buildStatsFromSolveIterator(iterable) {
   ].map((config) => ({
     ...config,
     recent: [],
+    pushAverage: config.kind === "ao" ? createRollingAverage(config.windowSize) : null,
   }));
 
   const meanWindowState = MEAN_WINDOW_CONFIGS.map((config) => ({
@@ -1864,12 +1925,10 @@ async function buildStatsFromSolveIterator(iterable) {
     for (const config of windowConfigs) {
       config.recent.push(solve);
       if (config.recent.length > config.windowSize) config.recent.shift();
+      const average = config.pushAverage ? config.pushAverage(solve) : null;
       if (config.recent.length !== config.windowSize) continue;
 
-      const value =
-        config.kind === "mo3"
-          ? computeWindowMeanMs(config.recent)
-          : computeWindowAverageMs(config.recent);
+      const value = config.pushAverage ? average : computeWindowMeanMs(config.recent);
       if (!Number.isFinite(value)) continue;
 
       if (stats[config.valueField] == null || value < stats[config.valueField]) {
@@ -3517,6 +3576,7 @@ module.exports = {
   MEAN_WINDOW_CONFIGS,
   bestMeansForWindow,
   computeWindowAverageMs,
+  createRollingAverage,
   computeWindowMeanMs,
   buildStatsFromSolves,
   mergeIncrementalStats,

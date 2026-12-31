@@ -221,7 +221,7 @@ export function buildTutorialChapters({ primary = "Ctrl" } = {}) {
         {
           title: "Importing and exporting",
           items: [
-            { name: "Import Solves", desc: "In Settings › Stats (opened from the Stats page). Upload or paste a csTimer (or similar) export, check the preview (detected format, total solves, sessions), choose the destination and press Confirm Import. Large imports run in the background." },
+            { name: "Import Solves", desc: "In Settings › Stats (opened from the Stats page). Choose or paste a csTimer export (everything, or one session as CSV), a PTS export, a CSV or a list of times. Each session in it gets a row: untick what you don't want, pick its puzzle and session, and add tags if you like. The solves are added in the background, so you can keep timing or close the page." },
             { name: "Export Data", desc: "Download your whole account, or just chosen events or sessions." },
           ],
         },

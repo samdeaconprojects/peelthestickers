@@ -1,767 +1,513 @@
-// src/components/Stats/ImportSolvesModal.js
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./ImportSolvesModal.css";
 import { formatTime } from "../TimeList/TimeUtils";
-import { DEFAULT_EVENTS, isRelayEventId } from "../../defaultEvents";
+import { DEFAULT_EVENTS, getRelayEventName, isRelayEventId } from "../../defaultEvents";
+import { EVENT_KEYBINDING_LABELS } from "../../utils/keybindings";
+import { getCubeModelOptionsForEvent, getSharedTagFieldMeta, getTagCatalogOptionsForEvent } from "../TagBar/tagUtils";
+import { createImportReader } from "../../services/importReader";
+import { getImportAllowance } from "../../services/importJobs";
 import {
-  dedupeAndStabilize,
-  detectFormat,
-  parseCsTimer,
-  parseDelimited,
-  parseGenericJson,
-  parseLines,
-  parsePtsExport,
-} from "../../utils/importParsers";
+  MAIN,
+  defaultChoice,
+  estimateImportSeconds,
+  formatImportDuration,
+  importFormatLabel,
+  matchSession,
+  ownDestination,
+  sessionsForImport,
+  withEvent,
+} from "../../utils/importPlan";
+import ImportTagPicker from "./ImportTagPicker";
 
-// Above this the raw text stays out of the textarea; rendering it there freezes the tab.
-const RAW_DISPLAY_LIMIT = 200000;
+const fmt = (n) => Number(n || 0).toLocaleString();
+const solvesText = (n) => `${fmt(n)} solve${n === 1 ? "" : "s"}`;
+const eventLabel = (event) => getRelayEventName(event) || EVENT_KEYBINDING_LABELS[event] || event;
+
+const monthOf = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+const datesText = ({ first, last }) => {
+  if (first === null) return "no dates";
+  const from = monthOf(first);
+  const to = monthOf(last);
+  return from === to ? from : `${from} – ${to}`;
+};
+
+const NO_FIELDS = [];
+const CUBE_ONLY = ["CubeModel"];
 
 /**
- * ImportSolvesModal
+ * Import in one screen: choose a file or paste, then see a row for each session found in it with
+ * the puzzle, session and tags its solves will get. Formats are worked out from the content:
+ * csTimer's full export, its one-session CSV and its session text, PTS exports, JSON lists,
+ * spreadsheets, and plain lists of times.
  *
- * Supports:
- *  - Lines:
- *      time | scramble | optional note
- *      9.31 | R U R' ... | PB
- *      1:10.25 | scramble...
- *
- *  - PTS JSON export:
- *      { "format":"pts-export", "data": { "sessions": [{ "session": {...}, "solves": [...] }] } }
- *
- *  - JSON (generic):
- *      [
- *        { "time": 9310, "scramble": "...", "penalty": null, "note": "", "datetime": "..." }
- *      ]
- *    or { solves: [...] }
- *
- *  - csTimer JSON export:
- *      { "session1":[[[0,7963],"scramble","",1759353585,[...],"333"], ...], "properties":{...} }
- *
- *  - CSV/TSV (basic):
- *      time,scramble,note,penalty,event,date
- *      9.31,"R U R' ...","PB",,333,2026-01-01T12:00:00Z
+ * onImport({ reader, plan, format }) uploads it; the modal stays up, `busy`, until that settles.
  */
 export default function ImportSolvesModal({
+  userID,
   event,
-  sessionID,
+  sessionsList = [],
+  eventOptions = [],
+  tagConfig,
+  tagCatalog,
   onClose,
   onImport,
-  busy,
-  importProgress,
-  sessionsForEvent = [],
-  defaultDestination = null,
-  eventOptions = [],
+  busy = false,
+  progress = null,
 }) {
-  const [mode, setMode] = useState("auto"); // "auto" | "lines" | "json" | "pts-export" | "cstimer" | "csv"
-  const [raw, setRaw] = useState("");
+  const [reading, setReading] = useState(null); // null, or the share of the file read so far
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState([]);
-  const [meta, setMeta] = useState(null); // parsing summary
-  const [confirmReady, setConfirmReady] = useState(false);
-  const [selectedFileName, setSelectedFileName] = useState("");
-  const [selectedFileSize, setSelectedFileSize] = useState(0);
-  const [loadingFile, setLoadingFile] = useState(false);
-  const [destKind, setDestKind] = useState(
-    defaultDestination?.kind === "new" ? "new" : "existing"
-  ); // "separate" (csTimer only) | "existing" | "new"
-  const [destTouched, setDestTouched] = useState(false);
-  const [destSessionID, setDestSessionID] = useState("");
-  const [destNewName, setDestNewName] = useState(defaultDestination?.sessionName || "");
-  const [sources, setSources] = useState([]); // csTimer sessions found in the pasted export
-  const [sourceOverrides, setSourceOverrides] = useState({}); // { [sourceKey]: { skip, event } }
-  const parseCacheRef = useRef(null);
+  const [pasting, setPasting] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [loaded, setLoaded] = useState(null); // { name, format, total, sources }
+  const [choices, setChoices] = useState({});
+  const [allTags, setAllTags] = useState({});
+  const [tagsOpenFor, setTagsOpenFor] = useState("");
+  const [allowance, setAllowance] = useState(null);
 
-  const defaultNewSessionName = useMemo(
-    () => `Import ${new Date().toLocaleDateString()}`,
+  const readerRef = useRef(null);
+  const getReader = () => (readerRef.current ||= createImportReader());
+  useEffect(
+    () => () => {
+      readerRef.current?.close();
+      readerRef.current = null;
+    },
     []
   );
 
-  const existingSessionOptions = useMemo(() => {
-    const list = (sessionsForEvent || []).map((s) => ({
-      SessionID: String(s?.SessionID || "main"),
-      SessionName: String(s?.SessionName || s?.SessionID || "main"),
-    }));
-    return list.length ? list : [{ SessionID: "main", SessionName: "Main" }];
-  }, [sessionsForEvent]);
-
-  // Imports go to Main unless another session is picked: that's where people keep their history.
-  const existingSessionID = useMemo(() => {
-    const ids = existingSessionOptions.map((s) => s.SessionID);
-    if (ids.includes(destSessionID)) return destSessionID;
-    return ids.includes("main") ? "main" : ids[0];
-  }, [destSessionID, existingSessionOptions]);
-
-  const eventChoices = useMemo(() => {
-    const seen = new Set();
-    const out = [];
-    for (const ev of [...DEFAULT_EVENTS, ...(eventOptions || []), event]) {
-      const id = String(ev || "").trim().toUpperCase();
-      if (!id || seen.has(id) || isRelayEventId(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-    return out;
-  }, [eventOptions, event]);
-
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (e.target?.className === "importPopup") onClose?.();
+    let live = true;
+    // Only for the warning below; the server is what enforces it.
+    getImportAllowance(userID).then((next) => live && setAllowance(next)).catch(() => {});
+    return () => {
+      live = false;
     };
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
-  }, [onClose]);
+  }, [userID]);
 
+  // Leaving mid-upload would lose it; once it's queued the page can go.
   useEffect(() => {
-    setConfirmReady(false);
-  }, [raw, mode, destKind, destSessionID, destNewName, sourceOverrides]);
-
-  useEffect(() => {
-    setSources([]);
-    setSourceOverrides({});
-  }, [raw]);
-
-  const selectedFileSummary = useMemo(() => {
-    if (!selectedFileName) return "";
-    const bytes = Number(selectedFileSize || 0);
-    if (!Number.isFinite(bytes) || bytes <= 0) return selectedFileName;
-    if (bytes < 1024 * 1024) return `${selectedFileName} (${(bytes / 1024).toFixed(1)} KB)`;
-    return `${selectedFileName} (${(bytes / (1024 * 1024)).toFixed(1)} MB)`;
-  }, [selectedFileName, selectedFileSize]);
-
-  const buildHelpText = useMemo(() => {
-    if (mode === "pts-export") {
-      return `Paste a PTS export JSON file. Session structure is preserved when imported.`;
-    }
-    if (mode === "cstimer") {
-      return `Paste csTimer JSON export (the full {"session1":..., "properties":...} file).`;
-    }
-    if (mode === "json") {
-      return `Paste JSON array. Example:
-[
-  { "time": 9310, "scramble": "R U R' ...", "penalty": null, "note": "" },
-  { "time": 70250, "scramble": "..." }
-]
-Or:
-{ "solves": [ ... ] }`;
-    }
-    if (mode === "csv") {
-      return `Paste CSV/TSV with a header row. Supported columns:
-timeMs OR time, scramble, note (or comment), penalty, event, date OR timestampMs
-Comma, semicolon or tab separated. Times may be written 11.31+ or DNF(9.31).
-
-Example:
-time,scramble,note,penalty,event,date
-9.31,"R U R' ...","PB",,333,2026-01-01T12:00:00Z`;
-    }
-    if (mode === "lines") {
-      return `Paste one solve per line.
-
-Accepted time formats:
-  9.31
-  0.13
-  1:10.25
-  9310   (ms)
-  11.31+ (+2, penalty included)
-  DNF or DNF(9.31)
-
-Line format:
-  time | scramble | optional note
-
-Example:
-  9.31 | R U R' U' | PB
-  1:10.25 | F R U ...`;
-    }
-    return `Auto-detect tries: csTimer JSON → generic JSON → CSV/TSV → lines. You can override the mode above if detection is wrong.`;
-  }, [mode]);
-
-  /* ------------------------------ IMPORT PLAN ------------------------------ */
-
-  // Main (an existing session) unless the user picks otherwise; keeping csTimer's own sessions
-  // is a csTimer-only choice.
-  const resolveDestKind = (fmt) => {
-    if (!destTouched) return "existing";
-    if (destKind === "separate" && fmt !== "cstimer") return "existing";
-    return destKind;
-  };
-
-  const summarizeSources = (parsed) => {
-    const byKey = new Map();
-    for (const s of parsed) {
-      const key = s._importSourceKey;
-      if (!key) continue;
-      if (!byKey.has(key)) {
-        byKey.set(key, {
-          key,
-          name: s._importSessionName || key,
-          event: s.event,
-          detected: !!s._importEventDetected,
-          count: 0,
-        });
-      }
-      byKey.get(key).count += 1;
-    }
-    return Array.from(byKey.values());
-  };
-
-  const applySourceOverrides = (parsed) =>
-    parsed
-      .filter((s) => !sourceOverrides[s._importSourceKey]?.skip)
-      .map((s) => {
-        const overrideEvent = sourceOverrides[s._importSourceKey]?.event;
-        return overrideEvent ? { ...s, event: overrideEvent } : s;
-      });
-
-  // Every solve leaves here with either _importSessionID (use that session) or
-  // _importSessionName (reuse the session with that name in its event, or create it).
-  const assignDestinations = (solves, kind) => {
-    const newName = destNewName.trim() || defaultNewSessionName;
-    return solves.map((s) => {
-      const next = { ...s };
-      const sourceName = next._importSessionName;
-      delete next._importSessionID;
-      delete next._importSessionName;
-
-      if (kind === "separate" && sourceName) next._importSessionName = sourceName;
-      else if (kind === "new") next._importSessionName = newName;
-      else {
-        next._importSessionID =
-          String(next.event || event).toUpperCase() === String(event).toUpperCase()
-            ? existingSessionID
-            : "main";
-      }
-      return next;
-    });
-  };
-
-  const summarizePlan = (solves) => {
-    const rows = new Map();
-    for (const s of solves) {
-      const ev = String(s.event || event).toUpperCase();
-      const id = s._importSessionID ? String(s._importSessionID) : "";
-      const name = String(s._importSessionName || "").trim();
-      const key = id ? `${ev}|id|${id}` : `${ev}|name|${name.toLowerCase()}`;
-      if (!rows.has(key)) {
-        const known =
-          ev === String(event).toUpperCase()
-            ? existingSessionOptions.find((opt) =>
-                id
-                  ? opt.SessionID === id
-                  : opt.SessionName.trim().toLowerCase() === name.toLowerCase()
-              )
-            : null;
-        rows.set(key, {
-          key,
-          event: ev,
-          label: name || known?.SessionName || (id === "main" ? "Main" : id),
-          count: 0,
-        });
-      }
-      rows.get(key).count += 1;
-    }
-    return Array.from(rows.values());
-  };
-
-  const buildPlan = () => {
-    // Parsing a big export is the slow part, so Preview / Review / Confirm share one parse.
-    let cached = parseCacheRef.current;
-    if (!cached || cached.raw !== raw || cached.mode !== mode || cached.event !== event) {
-      const detected = mode === "auto" ? detectFormat(raw) : mode;
-      if (detected === "empty") throw new Error("Paste something first.");
-      if (detected === "json_unknown") {
-        throw new Error("JSON detected but not recognized. Use JSON array or csTimer export.");
-      }
-
-      let rows = [];
-      if (detected === "pts-export") rows = parsePtsExport(raw, event);
-      else if (detected === "cstimer") rows = parseCsTimer(raw, event);
-      else if (detected === "json") rows = parseGenericJson(raw, event);
-      else if (detected === "csv") rows = parseDelimited(raw, event);
-      else rows = parseLines(raw);
-
-      cached = { raw, mode, event, fmt: detected, parsed: rows };
-      parseCacheRef.current = cached;
-    }
-    const { fmt, parsed } = cached;
-
-    if (!parsed.length) throw new Error("No valid solves found. Check formatting.");
-
-    const foundSources = fmt === "cstimer" ? summarizeSources(parsed) : [];
-    let solves = fmt === "cstimer" ? applySourceOverrides(parsed) : parsed;
-    if (!solves.length) throw new Error("Every session is unchecked - nothing to import.");
-
-    solves = dedupeAndStabilize(solves, event);
-    // PTS exports carry their own session IDs and are restored as exported.
-    if (fmt !== "pts-export") solves = assignDestinations(solves, resolveDestKind(fmt));
-
-    const byEvent = {};
-    for (const s of solves) byEvent[s.event || event] = (byEvent[s.event || event] || 0) + 1;
-
-    const plan = summarizePlan(solves);
-
-    const knownEvents = new Set(
-      [...DEFAULT_EVENTS, ...(eventOptions || []), event].map((ev) => String(ev || "").toUpperCase())
-    );
-    const unknownEvents =
-      fmt === "pts-export" ? [] : Object.keys(byEvent).filter((ev) => !knownEvents.has(ev));
-    const undated = solves.reduce((count, s) => count + (s._undated ? 1 : 0), 0);
-
-    return {
-      fmt,
-      solves,
-      sources: foundSources,
-      meta: {
-        detected: fmt,
-        total: solves.length,
-        byEvent,
-        sessions: plan.length,
-        plan,
-        unknownEvents,
-        undated,
-      },
+    if (!busy) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
     };
-  };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
-  const showPlan = (built) => {
-    setSources(built.sources);
-    setMeta(built.meta);
-    // Preview only; import uses the FULL plan (see handleImport)
-    setPreview(built.solves.slice(0, 200));
-  };
+  const events = useMemo(() => {
+    const known = [...DEFAULT_EVENTS, ...eventOptions, event, ...(loaded?.sources || []).map((s) => s.event)];
+    return Array.from(new Set(known.map((ev) => String(ev || "").toUpperCase()).filter(Boolean)));
+  }, [eventOptions, event, loaded]);
+  const knownEvents = useMemo(
+    () => new Set([...DEFAULT_EVENTS, ...eventOptions, event].map((ev) => String(ev || "").toUpperCase())),
+    [eventOptions, event]
+  );
 
-  const handleBuildPreview = () => {
+  const optionsFor = useCallback(
+    (field, forEvent) => {
+      const configured =
+        field === "CubeModel"
+          ? getCubeModelOptionsForEvent(tagConfig, forEvent)
+          : getSharedTagFieldMeta(tagConfig).find((item) => item.field === field)?.options || [];
+      const used = getTagCatalogOptionsForEvent(tagCatalog, forEvent)[field] || [];
+      return Array.from(new Set([...configured, ...used]));
+    },
+    [tagConfig, tagCatalog]
+  );
+
+  const read = async (source, name) => {
     setError("");
-    setConfirmReady(false);
-
+    setReading(0);
     try {
-      showPlan(buildPlan());
-    } catch (e) {
-      setPreview([]);
-      setMeta(null);
-      setError(e?.message || "Failed to parse input.");
-    }
-  };
-
-  const handleImport = async () => {
-    setError("");
-    try {
-      const built = buildPlan();
-
-      if (!confirmReady) {
-        showPlan(built);
-        setConfirmReady(true);
-        return;
-      }
-
-      // IMPORTANT: send ALL parsed solves, not just preview
-      await onImport?.({ parsedSolves: built.solves, detectedFormat: built.fmt });
-    } catch (e) {
-      setError(e?.message || "Import failed to parse input.");
-    }
-  };
-
-  const handleClearInput = () => {
-    setRaw("");
-    setSelectedFileName("");
-    setSelectedFileSize(0);
-    setError("");
-    setMeta(null);
-    setPreview([]);
-  };
-
-  const rawTooLargeToShow = raw.length > RAW_DISPLAY_LIMIT;
-
-  const chooseDestKind = (kind) => {
-    setDestKind(kind);
-    setDestTouched(true);
-  };
-
-  const updateSourceOverride = (key, patch) => {
-    setSourceOverrides((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), ...patch } }));
-  };
-
-  const planFormat = meta?.detected || (mode === "auto" ? "" : mode);
-  const isPtsExportPlan = planFormat === "pts-export";
-  const activeDestKind = resolveDestKind(planFormat);
-
-  const handleFileSelected = async (file) => {
-    if (!file) return;
-    setLoadingFile(true);
-    setError("");
-    setMeta(null);
-    setPreview([]);
-    setConfirmReady(false);
-
-    try {
-      const text = await file.text();
-      // Past about 512 MB the browser can't hold the file as text, and Chrome gives
-      // back an empty string instead of an error.
-      if (file.size > 0 && !text) {
-        throw new Error(
-          "This file is too large for the browser to read (over about 500 MB). Export fewer sessions at a time and import each file."
-        );
-      }
-      setRaw(text);
-      setSelectedFileName(String(file.name || "").trim());
-      setSelectedFileSize(Number(file.size || 0));
-    } catch (e) {
-      setError(e?.message || "Failed to read file.");
-      setSelectedFileName("");
-      setSelectedFileSize(0);
+      const result = await getReader().load(source, ({ done, total }) => setReading(done / Math.max(1, total)));
+      setChoices(Object.fromEntries(result.sources.map((s) => [s.key, defaultChoice(s, event)])));
+      setAllTags({});
+      setTagsOpenFor("");
+      setLoaded({ name, ...result });
+    } catch (err) {
+      setError(err?.message || "Couldn't read this file.");
     } finally {
-      setLoadingFile(false);
+      setReading(null);
     }
   };
+
+  const readFile = (file) => {
+    if (file) read({ file }, file.name);
+  };
+
+  const startOver = () => {
+    setLoaded(null);
+    setError("");
+    setPasted("");
+    setPasting(false);
+  };
+
+  const setChoice = (key, next) => setChoices((prev) => ({ ...prev, [key]: { ...prev[key], ...next } }));
+
+  /* ------------------------------ WHAT WILL HAPPEN ------------------------------ */
+
+  const rows = useMemo(
+    () =>
+      (loaded?.sources || []).map((source) => {
+        const choice = choices[source.key];
+        const sessions = sessionsForImport(sessionsList, choice.event);
+        return { source, choice, sessions, session: matchSession(choice.destination, sessions) };
+      }),
+    [loaded, choices, sessionsList]
+  );
+  const active = rows.filter((row) => !row.choice.skip);
+  const total = active.reduce((sum, row) => sum + row.source.count, 0);
+  const activeEvents = Array.from(new Set(active.map((row) => row.choice.event)));
+  const nameOf = (row) => row.session?.name || row.choice.destination.name?.trim() || "";
+  const targets = new Set(active.map((row) => `${row.choice.event}|${row.session?.sessionID || nameOf(row).toLowerCase()}`));
+  const unnamed = active.some((row) => !nameOf(row));
+  const undated = active.reduce((sum, row) => sum + row.source.undated, 0);
+  const newEvents = activeEvents.filter((ev) => !knownEvents.has(ev) && !isRelayEventId(ev));
+  const seconds = estimateImportSeconds(
+    active.map((row) => ({ count: row.source.count, tags: { ...allTags, ...row.choice.tags } }))
+  );
+  const left = allowance ? Math.max(0, allowance.limit - allowance.used) : Infinity;
+  const overLimit = !!allowance && total > allowance.limit;
+
+  const canKeepOwn = rows.some((row) => row.source.name);
+  const allMain = active.length > 0 && active.every((row) => row.session?.sessionID === "main");
+  const allOwn =
+    active.length > 0 &&
+    active.every((row) => {
+      const own = matchSession(ownDestination(row.source, row.choice.event), row.sessions);
+      return own ? own === row.session : !row.session && nameOf(row) === row.source.name;
+    });
+  const sendAll = (destinationFor) =>
+    setChoices((prev) =>
+      Object.fromEntries(
+        rows.map(({ source }) => [source.key, { ...prev[source.key], destination: destinationFor(source, prev[source.key].event) }])
+      )
+    );
+
+  const start = async () => {
+    setError("");
+    try {
+      await onImport({ reader: getReader(), format: loaded.format, plan: { choices, tags: allTags } });
+    } catch (err) {
+      setError(err?.message || "The import didn't start. Try again.");
+    }
+  };
+
+  const chooseSession = (row, value) => {
+    if (value === "new") setChoice(row.source.key, { destination: { name: "", typed: true } });
+    else if (value === "own") setChoice(row.source.key, { destination: ownDestination(row.source, row.choice.event) });
+    else setChoice(row.source.key, { destination: value === "main" ? MAIN : { sessionID: value.slice(3) } });
+  };
+  const sessionValue = ({ choice, session }) => {
+    if (choice.destination.typed) return "new";
+    if (session) return session.sessionID === "main" ? "main" : `id:${session.sessionID}`;
+    return "own";
+  };
+
+  const locked = busy || reading !== null;
+  const single = rows.length === 1;
 
   return (
-    <div className="importPopup">
-      <div className="importPopupContent">
-        <span className="closePopup" onClick={onClose}>x</span>
+    <div
+      className="importPopup"
+      onClick={(e) => {
+        // A click beside the window closes it, but not once there's something to lose.
+        if (e.target === e.currentTarget && !loaded && !pasted && !locked) onClose?.();
+      }}
+    >
+      <div className="importPopupContent" role="dialog" aria-modal="true" aria-label="Import solves">
+        <button type="button" className="importClose" onClick={onClose} disabled={busy} aria-label="Close">×</button>
+        <div className="importTitle">Import solves</div>
 
-        <div className="importHeader">
-          <div className="importTitle">Import Solves</div>
-          <div className="importSub">
-            Viewing <b>{event}</b>
-          </div>
-        </div>
-
-        <div className="importModeRow">
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "auto" ? "active" : ""}`}
-            onClick={() => setMode("auto")}
-          >
-            Auto
-          </button>
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "lines" ? "active" : ""}`}
-            onClick={() => setMode("lines")}
-          >
-            Lines
-          </button>
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "json" ? "active" : ""}`}
-            onClick={() => setMode("json")}
-          >
-            JSON
-          </button>
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "pts-export" ? "active" : ""}`}
-            onClick={() => setMode("pts-export")}
-          >
-            PTS Export
-          </button>
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "cstimer" ? "active" : ""}`}
-            onClick={() => setMode("cstimer")}
-          >
-            csTimer
-          </button>
-          <button
-            type="button"
-            className={`importModeBtn ${mode === "csv" ? "active" : ""}`}
-            onClick={() => setMode("csv")}
-          >
-            CSV/TSV
-          </button>
-        </div>
-
-        <div className="importHelp">{buildHelpText}</div>
-
-        <div className="importFileRow">
-          <label className="importFileButton">
-            <input
-              type="file"
-              accept=".json,.txt,.csv,.tsv,text/plain,application/json,text/csv"
-              onChange={(e) => {
-                handleFileSelected(e.target.files?.[0] || null);
-                e.target.value = "";
+        {!loaded ? (
+          <>
+            <div
+              className={`importDrop ${dragging ? "is-dragging" : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
               }}
-              disabled={busy || loadingFile}
-            />
-            {loadingFile ? "Loading file..." : "Choose File"}
-          </label>
-          {selectedFileSummary ? (
-            <div className="importFileMeta">{selectedFileSummary}</div>
-          ) : (
-            <div className="importFileMeta">Or paste data below</div>
-          )}
-          {raw ? (
-            <button
-              type="button"
-              className="importClearButton"
-              onClick={handleClearInput}
-              disabled={busy || loadingFile}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (!locked) readFile(e.dataTransfer.files?.[0]);
+              }}
             >
-              Clear
-            </button>
-          ) : null}
-        </div>
+              {reading === null ? (
+                <>
+                  <label className="importPrimary">
+                    <input
+                      type="file"
+                      accept=".json,.txt,.csv,.tsv,text/plain,application/json,text/csv"
+                      onChange={(e) => {
+                        readFile(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    Choose a file
+                  </label>
+                  <div className="importHint">or drop it here. You'll pick where the solves go next.</div>
+                </>
+              ) : (
+                <div className="importProgress" role="status">
+                  <div>Reading solves… {Math.round(reading * 100)}%</div>
+                  <div className="importProgressTrack"><div style={{ width: `${reading * 100}%` }} /></div>
+                </div>
+              )}
+            </div>
 
-        {selectedFileSize > 5 * 1024 * 1024 ? (
-          <div className="importWarning">
-            Large files are supported, but browser-side parsing may still feel heavy before upload begins.
-          </div>
-        ) : null}
+            <dl className="importHelp">
+              <dt>All of csTimer</dt>
+              <dd>Click Export, then Export to file. The file has every session, and you choose which ones to bring.</dd>
+              <dt>One csTimer session</dt>
+              <dd>Click Session above the times to open the Session Manager, then pick Export CSV from that session's “…” menu.</dd>
+              <dt>Anything else</dt>
+              <dd>A PTS export, a spreadsheet saved as CSV with a “time” column, or a list of times.</dd>
+            </dl>
 
-        <textarea
-          className="importTextarea"
-          value={rawTooLargeToShow ? "" : raw}
-          readOnly={rawTooLargeToShow}
-          onChange={(e) => setRaw(e.target.value)}
-          placeholder={
-            rawTooLargeToShow
-              ? `${selectedFileName || "Pasted data"} is loaded (${raw.length.toLocaleString()} characters) but is too large to show here. Press Preview to check it, or Clear to start over.`
-              : mode === "cstimer"
-              ? '{"session1":[[[0,7963],"R U ...","",1759353585,"333"]], "properties":{...}}'
-              : mode === "json"
-                ? '[{ "time": 9310, "scramble": "..." }]'
-                : mode === "pts-export"
-                  ? '{ "format": "pts-export", "data": { "sessions": [ ... ] } }'
-                : mode === "csv"
-                  ? "time,scramble,note,penalty,event,date\n9.31,\"R U R' ...\",\"PB\",,333,2026-01-01T12:00:00Z"
-                  : "9.31 | R U R' ... | note"
-          }
-        />
+            {pasting ? (
+              <>
+                <textarea
+                  className="importTextarea"
+                  value={pasted}
+                  onChange={(e) => setPasted(e.target.value)}
+                  placeholder={"9.31\n11.52+ | R U R' U' | lockup\nDNF(10.04)"}
+                  aria-label="Pasted solves"
+                  disabled={locked}
+                />
+                <button
+                  type="button"
+                  className="importSecondary"
+                  disabled={locked || !pasted.trim()}
+                  onClick={() => read({ text: pasted }, "Pasted text")}
+                >
+                  Read pasted text
+                </button>
+              </>
+            ) : (
+              <button type="button" className="importLink" onClick={() => setPasting(true)} disabled={locked}>
+                Paste text instead
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="importFile">
+              <div>
+                <b>{importFormatLabel(loaded.format)}</b>
+                <span className="importHint">
+                  {" "}{loaded.name} · {solvesText(loaded.total)}
+                  {single ? "" : ` in ${loaded.sources.length} sessions`}
+                </span>
+              </div>
+              <button type="button" className="importLink" onClick={startOver} disabled={locked}>Choose another</button>
+            </div>
 
-        {error && <div className="importError">{error}</div>}
+            <div className="importSectionHead">
+              <div className="importSectionTitle">Where should they go?</div>
+              {canKeepOwn ? (
+                <div className="importSwitch" role="group" aria-label="Send every session to">
+                  <button type="button" aria-pressed={allMain} disabled={busy} onClick={() => sendAll(() => MAIN)}>
+                    {activeEvents.length > 1 ? "Each puzzle's Main session" : "Main session"}
+                  </button>
+                  <button type="button" aria-pressed={allOwn} disabled={busy} onClick={() => sendAll(ownDestination)}>
+                    {single ? "Its own session" : "Keep sessions separate"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
 
-        {sources.length > 0 ? (
-          <div className="importDestWrap">
-            <div className="importDestTitle">csTimer sessions</div>
-            <div className="importSourceList">
-              {sources.map((source) => {
-                const override = sourceOverrides[source.key] || {};
+            <div className="importRows">
+              {rows.map((row) => {
+                const { source, choice, sessions, session } = row;
+                const name = source.name || (source.event ? eventLabel(source.event) : "All solves");
+                const own = ownDestination(source, choice.event);
+                const ownIsNew = own !== MAIN && !matchSession(own, sessions);
+                const tagCount = Object.keys(choice.tags).length;
+                const open = tagsOpenFor === source.key;
                 return (
-                  <div key={source.key} className="importSourceRow">
-                    <label className="importDestCheckbox">
-                      <input
-                        type="checkbox"
-                        checked={!override.skip}
-                        disabled={busy}
-                        onChange={(e) => updateSourceOverride(source.key, { skip: !e.target.checked })}
-                      />
-                      <span className="importSourceName">{source.name}</span>
+                  <div key={source.key} role="group" aria-label={name} className={`importRow ${choice.skip ? "is-skipped" : ""}`}>
+                    <label className="importRowName">
+                      {single ? null : (
+                        <input
+                          type="checkbox"
+                          checked={!choice.skip}
+                          disabled={busy}
+                          onChange={(e) => setChoice(source.key, { skip: !e.target.checked })}
+                        />
+                      )}
+                      <span>
+                        <b>{name}</b>
+                        <small>{solvesText(source.count)} · {datesText(source)}</small>
+                      </span>
                     </label>
-                    <div className="importDestHint">
-                      {source.count} solve{source.count === 1 ? "" : "s"}
-                      {source.detected ? "" : " · puzzle not detected"}
-                    </div>
-                    <select
-                      className="importDestSelect"
-                      value={override.event || source.event}
-                      disabled={busy || !!override.skip}
-                      onChange={(e) => updateSourceOverride(source.key, { event: e.target.value })}
+
+                    <label className="importField">
+                      <span>Puzzle</span>
+                      <select
+                        value={choice.event}
+                        disabled={busy || choice.skip}
+                        onChange={(e) => setChoice(source.key, withEvent(choice, source, e.target.value))}
+                      >
+                        {events.map((ev) => <option key={ev} value={ev}>{eventLabel(ev)}</option>)}
+                      </select>
+                    </label>
+
+                    <label className="importField">
+                      <span>Session</span>
+                      <select value={sessionValue(row)} disabled={busy || choice.skip} onChange={(e) => chooseSession(row, e.target.value)}>
+                        {sessions.map((s) => (
+                          <option key={s.sessionID} value={s.sessionID === "main" ? "main" : `id:${s.sessionID}`}>{s.name}</option>
+                        ))}
+                        {ownIsNew || sessionValue(row) === "own" ? <option value="own">New: {source.name}</option> : null}
+                        <option value="new">New session…</option>
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      className="importSecondary importTagsButton"
+                      disabled={busy || choice.skip}
+                      aria-expanded={open}
+                      onClick={() => setTagsOpenFor(open ? "" : source.key)}
                     >
-                      {eventChoices.map((ev) => (
-                        <option key={ev} value={ev}>{ev}</option>
-                      ))}
-                    </select>
+                      {tagCount ? `Tags (${tagCount})` : "Tags"}
+                    </button>
+
+                    {choice.destination.typed && !choice.skip ? (
+                      <input
+                        type="text"
+                        className="importNewName"
+                        value={choice.destination.name}
+                        maxLength={60}
+                        autoFocus
+                        placeholder={`Name the new ${eventLabel(choice.event)} session`}
+                        aria-label={`New session name for ${name}`}
+                        disabled={busy}
+                        onChange={(e) => setChoice(source.key, { destination: { name: e.target.value, typed: true } })}
+                      />
+                    ) : null}
+                    {!choice.skip && source.practice && session?.sessionID === "main" ? (
+                      <div className="importNote">
+                        These are practice scrambles, not full solves. In Main they'll count toward your {eventLabel(choice.event)} averages.
+                      </div>
+                    ) : null}
+                    {!choice.skip && !source.event ? (
+                      <div className="importNote">
+                        {source.guessedEvent
+                          ? `The file doesn't name the puzzle. The scrambles look like ${eventLabel(source.guessedEvent)}.`
+                          : "The file doesn't name the puzzle. Check it's right."}
+                      </div>
+                    ) : null}
+                    {open && !choice.skip ? (
+                      <ImportTagPicker
+                        label={`Tags for ${name}`}
+                        tags={choice.tags}
+                        onChange={(tags) => setChoice(source.key, { tags })}
+                        tagConfig={tagConfig}
+                        optionsFor={optionsFor}
+                        event={choice.event}
+                        exclude={NO_FIELDS}
+                        disabled={busy}
+                      />
+                    ) : null}
                   </div>
                 );
               })}
             </div>
-          </div>
-        ) : null}
 
-        {isPtsExportPlan ? null : (
-          <div className="importDestWrap">
-            <div className="importDestTitle">Destination</div>
-
-            <div className="importDestRow">
-              <label className="importDestLabel">
-                <input
-                  type="radio"
-                  name="importDestKind"
-                  checked={activeDestKind === "existing"}
+            {single ? null : (
+              <div className="importAllTags">
+                <div className="importSectionTitle">Tags for every solve <small>optional</small></div>
+                <ImportTagPicker
+                  label="Tags for every solve"
+                  tags={allTags}
+                  onChange={setAllTags}
+                  tagConfig={tagConfig}
+                  optionsFor={optionsFor}
+                  event={activeEvents.length === 1 ? activeEvents[0] : ""}
+                  // A cube belongs to one puzzle, so with several it's set per session.
+                  exclude={activeEvents.length === 1 ? NO_FIELDS : CUBE_ONLY}
                   disabled={busy}
-                  onChange={() => chooseDestKind("existing")}
                 />
-                Existing session
-              </label>
-              <select
-                className="importDestSelect"
-                value={existingSessionID}
-                disabled={busy || activeDestKind !== "existing"}
-                onChange={(e) => setDestSessionID(e.target.value)}
-              >
-                {existingSessionOptions.map((s) => (
-                  <option key={s.SessionID} value={s.SessionID}>{s.SessionName}</option>
-                ))}
-              </select>
-            </div>
-
-            {sources.length > 0 ? (
-              <div className="importDestRow">
-                <label className="importDestLabel">
-                  <input
-                    type="radio"
-                    name="importDestKind"
-                    checked={activeDestKind === "separate"}
-                    disabled={busy}
-                    onChange={() => chooseDestKind("separate")}
-                  />
-                  Keep csTimer sessions
-                </label>
-                <div className="importDestHint">One session per csTimer session, under its puzzle.</div>
               </div>
-            ) : null}
+            )}
 
-            <div className="importDestRow">
-              <label className="importDestLabel">
-                <input
-                  type="radio"
-                  name="importDestKind"
-                  checked={activeDestKind === "new"}
-                  disabled={busy}
-                  onChange={() => chooseDestKind("new")}
-                />
-                New session
-              </label>
-              <input
-                type="text"
-                className="importDestInput"
-                value={destNewName}
-                maxLength={60}
-                placeholder={defaultNewSessionName}
-                disabled={busy || activeDestKind !== "new"}
-                onChange={(e) => setDestNewName(e.target.value)}
-              />
-            </div>
-
-            {activeDestKind === "existing" ? (
-              <div className="importDestHint">
-                {existingSessionID === "main"
-                  ? "Each puzzle's solves go into its Main session, in date order alongside the solves already there."
-                  : `Applies to ${event} solves. Solves for other puzzles go to that puzzle's Main session.`}
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {meta && (
-          <div className="importMeta" style={{ marginTop: 10, opacity: 0.9 }}>
-            <div><b>Detected:</b> {meta.detected}</div>
-            <div><b>Total solves:</b> {meta.total}</div>
-            {meta.detected === "pts-export" ? <div><b>Sessions:</b> {meta.sessions}</div> : null}
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              {Object.entries(meta.byEvent || {}).map(([ev, n]) => (
-                <div key={ev}><b>{ev}</b>: {n}</div>
-              ))}
-            </div>
-            {meta.undated > 0 ? (
-              <div className="importWarning">
-                {meta.undated} solve{meta.undated === 1 ? " has" : "s have"} no date.{" "}
-                {meta.detected === "cstimer"
-                  ? "They're placed just before the oldest dated solve from the same csTimer session, in file order."
-                  : "They will be stamped with the time of this import."}
-              </div>
-            ) : null}
-            {(meta.unknownEvents || []).length > 0 ? (
-              <div className="importWarning">
-                Unrecognised puzzle code{meta.unknownEvents.length === 1 ? "" : "s"}:{" "}
-                {meta.unknownEvents.join(", ")}. Importing will create {meta.unknownEvents.length === 1 ? "it as a new event" : "them as new events"}.
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {confirmReady && meta ? (
-          <div className="importConfirmBox">
-            <div className="importConfirmTitle">Confirm Import</div>
-            <div className="importConfirmText">
-              {meta.detected === "pts-export"
-                ? `This will import ${meta.total} solves across ${meta.sessions || 0} sessions and preserve the exported session structure where possible.`
-                : `This will import ${meta.total} solves into ${meta.sessions || 0} session${meta.sessions === 1 ? "" : "s"}:`}
-            </div>
-            <div className="importPlanList">
-              {(meta.plan || []).slice(0, 40).map((row) => (
-                <div key={row.key} className="importPlanRow">
-                  <b>{row.event}</b> / {row.label}
-                  <span className="importPlanCount">{row.count}</span>
+            <details className="importPreview">
+              <summary>Check a few solves</summary>
+              {active.map(({ source }) => (
+                <div key={source.key}>
+                  <div className="importHint">{source.name || (source.event ? eventLabel(source.event) : "All solves")}</div>
+                  {source.sample.slice(0, single ? 8 : 3).map((s, i) => (
+                    <div key={i} className="importPreviewRow">
+                      <b>{formatTime(s.penalty === "+2" ? s.time + 2000 : s.time, false, s.penalty)}</b>
+                      <span>{s.scramble || "no scramble"}{s.note ? ` · ${s.note}` : ""}</span>
+                      <small>{s.ms ? new Date(s.ms).toLocaleDateString() : "no date"}</small>
+                    </div>
+                  ))}
                 </div>
               ))}
-              {(meta.plan || []).length > 40 ? (
-                <div className="importPlanRow">…and {meta.plan.length - 40} more</div>
-              ) : null}
-            </div>
-            <div className="importConfirmText">
-              Existing matching sessions will be reused. Missing sessions will be created.
-            </div>
-          </div>
-        ) : null}
+            </details>
 
-        <div className="importActions">
-          <button type="button" onClick={handleBuildPreview} disabled={busy}>
-            Preview
-          </button>
-          {confirmReady ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReady(false)}
-              disabled={busy}
-            >
-              Back
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="importPrimary"
-            onClick={handleImport}
-            disabled={busy || !raw.trim()}
-            title={!raw.trim() ? "Paste something first" : "Import all parsed solves"}
-          >
-            {busy ? "Importing…" : confirmReady ? "Confirm Import" : "Review Import"}
-          </button>
-        </div>
-
-        {busy && importProgress && (
-          <div className="importProgressWrap">
-            <div className="importProgressLabel">
-              {importProgress.label ||
-                `Importing ${importProgress.completed || 0}/${importProgress.total || 0}`}
-            </div>
-            <div className="importProgressTrack">
-              <div
-                className="importProgressFill"
-                style={{
-                  width: `${Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      ((Number(importProgress.completed) || 0) /
-                        Math.max(1, Number(importProgress.total) || 1)) *
-                        100
-                    )
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
+            {undated > 0 ? (
+              <div className="importWarning">
+                {solvesText(undated)} {undated === 1 ? "has" : "have"} no date.{" "}
+                {undated === total && loaded.format !== "cstimer"
+                  ? "They'll be dated now."
+                  : "They'll be placed before the dated solves they came with, in the same order."}
+              </div>
+            ) : null}
+            {newEvents.length > 0 ? (
+              <div className="importWarning">
+                PTS doesn't know {newEvents.join(", ")}. Importing adds {newEvents.length === 1 ? "it as a new event" : "them as new events"}, or pick a puzzle above.
+              </div>
+            ) : null}
+            {overLimit ? (
+              <div className="importWarning is-blocking">
+                Your account can import {fmt(allowance.limit)} solves in total, and this is {fmt(total)}. Untick some sessions to get under it.
+              </div>
+            ) : total > left ? (
+              <div className="importWarning">
+                You have room for {solvesText(left)} more (you've imported {fmt(allowance.used)} of {fmt(allowance.limit)}). Ones already here
+                don't count, but if more than that are new, the import stops when it's full.
+              </div>
+            ) : null}
+          </>
         )}
 
-        <div className="importPreviewWrap">
-          <div className="importPreviewTitle">Preview (first {preview.length} / {meta?.total ?? preview.length})</div>
+        {error ? <div className="importError" role="alert">{error}</div> : null}
 
-          {preview.length === 0 ? (
-            <div className="importPreviewEmpty">No preview yet.</div>
-          ) : (
-            <div className="importPreviewList">
-              {preview.map((s, idx) => (
-                <div key={idx} className="importPreviewRow">
-                  <div className="importPreviewTime">
-                    {formatTime(s.penalty === "+2" ? s.time + 2000 : s.time, false, s.penalty)}
-                  </div>
-                  <div className="importPreviewScramble">{s.scramble || "(no scramble)"}</div>
-                  <div className="importPreviewNote">{s.note || ""}</div>
+        {loaded ? (
+          <div className="importFooter">
+            {busy ? (
+              <div className="importProgress" role="status">
+                <div>
+                  {progress?.total
+                    ? `Uploading ${fmt(progress.uploaded)} of ${fmt(progress.total)}. Keep this page open until it's done.`
+                    : "Getting the solves ready…"}
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <div className="importProgressTrack">
+                  <div style={{ width: `${progress?.total ? (100 * progress.uploaded) / progress.total : 0}%` }} />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="importHint">
+                  {active.length === 0
+                    ? "Tick a session to import."
+                    : unnamed
+                      ? "Name the new session to go on."
+                      : `Into ${targets.size === 1 ? `${eventLabel(active[0].choice.event)}, ${nameOf(active[0])}` : `${targets.size} sessions`}. Takes ${formatImportDuration(seconds)} after a short upload, and you can close the page meanwhile. Solves already here are skipped.`}
+                </div>
+                <button type="button" className="importPrimary" onClick={start} disabled={!total || unnamed || overLimit}>
+                  Import {solvesText(total)}
+                </button>
+              </>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

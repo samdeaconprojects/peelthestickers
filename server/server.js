@@ -4538,6 +4538,7 @@ const IMPORT_WORKER_LEASE_MS = 3 * 60 * 1000;
 const IMPORT_STAGING_ABANDONED_MS = 24 * 60 * 60 * 1000;
 const IMPORT_WORKER_MAX_FAILURES = 15;
 const IMPORT_QUEUE_PK = "IMPORTQUEUE";
+const IMPORT_CATCH_UP_QUIET_MS = Math.max(1000, Number(process.env.PTS_IMPORT_CATCH_UP_QUIET_MS || 60000));
 const IMPORT_WORKER_ID = `${os.hostname()}:${process.pid}:${crypto.randomBytes(3).toString("hex")}`;
 const runningImportWorkers = new Set();
 const importWriteLimiters = new Map();
@@ -4599,6 +4600,7 @@ function noteLiveSolveWrite(userID, { scopes = [], items = [], allScopes = false
 
   const tracker = liveSolveTrackers.get(id);
   if (!tracker) return;
+  tracker.lastAt = Date.now();
   if (allScopes) tracker.all = true;
   for (const item of Array.isArray(items) ? items : []) {
     const event = normalizeEvent(item?.Event);
@@ -4621,7 +4623,7 @@ function noteLiveSolveWrite(userID, { scopes = [], items = [], allScopes = false
 }
 
 function emptyLiveSolveTracker(refs = 1) {
-  return { refs, all: false, scopes: new Map(), dated: [], undatedEvents: new Set() };
+  return { refs, lastAt: 0, all: false, scopes: new Map(), dated: [], undatedEvents: new Set() };
 }
 
 function beginLiveSolveTracking(userID) {
@@ -4641,18 +4643,19 @@ function endLiveSolveTracking(userID, tracker) {
   if (tracker.refs <= 0 && liveSolveTrackers.get(userID) === tracker) liveSolveTrackers.delete(userID);
 }
 
-// Redoes the stats a finalize may have overwritten for solves changed while it ran. Repeats while
-// more arrive, a few times at most; anything after that updates stats the normal way.
-async function catchUpLiveSolveWrites(userID, tracker) {
-  if (!tracker) return;
-  for (let round = 0; round < 3; round += 1) {
+// Redoes the stats a finalize may have overwritten for solves changed while it ran, again while more
+// arrive. Resolves to whether it caught up: over a long history one round takes minutes, so someone
+// who keeps timing stays ahead of it.
+async function catchUpLiveSolveWrites(userID, tracker, rounds = 3) {
+  if (!tracker) return true;
+  for (let round = 0; round < rounds; round += 1) {
     const snap = {
       all: tracker.all,
       scopes: Array.from(tracker.scopes.values()),
       dated: tracker.dated,
       undatedEvents: tracker.undatedEvents,
     };
-    if (!snap.all && !snap.scopes.length && !snap.dated.length && !snap.undatedEvents.size) return;
+    if (!snap.all && !snap.scopes.length && !snap.dated.length && !snap.undatedEvents.size) return true;
     Object.assign(tracker, { all: false, scopes: new Map(), dated: [], undatedEvents: new Set() });
 
     if (snap.all) {
@@ -4683,6 +4686,25 @@ async function catchUpLiveSolveWrites(userID, tracker) {
     }
     await recomputeAllEventsDayBuckets(userID, new Set(Array.from(days.values()).map((d) => d.dayKey)), { timeZone });
   }
+  return !tracker.all && !tracker.scopes.size && !tracker.undatedEvents.size;
+}
+
+// The rest of the catching up, once the user has put the cube down for a minute.
+function catchUpLiveSolveWritesWhenQuiet(userID) {
+  const tracker = beginLiveSolveTracking(userID);
+  runInBackground(`import-catch-up:${userID}`, async () => {
+    try {
+      let caughtUp = false;
+      while (!caughtUp) {
+        const quietFor = Date.now() - tracker.lastAt;
+        if (quietFor < IMPORT_CATCH_UP_QUIET_MS) await sleepMs(IMPORT_CATCH_UP_QUIET_MS - quietFor);
+        else caughtUp = await catchUpLiveSolveWrites(userID, tracker, 1);
+      }
+      publishSolveSync(null, userID, { op: "bulk", allScopes: true });
+    } finally {
+      endLiveSolveTracking(userID, tracker);
+    }
+  });
 }
 
 // Compresses a chunk for staging, halving it until each part fits a DynamoDB item.
@@ -5068,7 +5090,7 @@ async function finalizeImportJob(userID, jobID, { keepCanceled = false } = {}) {
     }
 
     await recomputeAllEventsDayBuckets(userID, importDaysAffected);
-    await catchUpLiveSolveWrites(userID, liveWrites);
+    if (!(await catchUpLiveSolveWrites(userID, liveWrites))) catchUpLiveSolveWritesWhenQuiet(userID);
 
     const finished = await getImportJobItem(userID, jobID);
     await putImportJobItem({
@@ -9131,7 +9153,9 @@ app.get("/api/importJobs/:userID", async (req, res) => {
     if (!userID) return res.status(400).json({ error: "Missing userID" });
 
     const items = await listImportJobs(userID, limit);
-    return res.json({ ok: true, items: items.map((item) => publicImportJob(item)) });
+    // Only when asked for: the banner polls this route and has no use for it.
+    const allowance = req.query?.allowance ? getImportSolveAllowance(await getUserProfile(userID)) : undefined;
+    return res.json({ ok: true, items: items.map((item) => publicImportJob(item)), allowance });
   } catch (e) {
     console.error("GET /api/importJobs/:userID error:", e);
     return res.status(500).json({ error: e?.message || "Server error" });

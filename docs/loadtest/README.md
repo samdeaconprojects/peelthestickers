@@ -44,8 +44,8 @@ odd comment. The same file can be imported through the app's Import modal.
     N=100000 OUT=/tmp/cstimer-100k.txt node docs/loadtest/genCsTimer.mjs
     N=1000000 PROFILE=heavy333 OUT=/tmp/cstimer-1m-333.txt node docs/loadtest/genCsTimer.mjs
 
-`importScale.mjs` takes that file (or a real export) through the same detect, parse, dedupe and
-chunk steps as the modal and Stats.js, uploads, finalizes, checks every event's stored stats
+`importScale.mjs` takes that file (or a real export) through the engine the import window uses
+(`src/utils/importEngine.js`), uploads, finalizes, checks every event's stored stats
 against the parsed solves, and with `RERUN=1` imports it again expecting nothing new. Raise
 `PTS_FREE_IMPORT_SOLVE_LIMIT` on the sandbox API to go past the free allowance. `PREP_ONLY=1`
 stops after the client-side steps (time and memory, no API needed).
@@ -72,11 +72,14 @@ during the import and reports how long each save took.
     BACKGROUND=1 LIVE_SOLVES=1 SIM_DDB=http://localhost:4667 SIM_API=http://localhost:5199 \
       FILE=/tmp/cstimer-100k.txt node --max-old-space-size=8000 docs/loadtest/importScale.mjs
 
+Stats catch up for those live solves in up to three passes, then once the user has saved nothing
+for `PTS_IMPORT_CATCH_UP_QUIET_MS` (default a minute), so the script allows a minute to settle.
+
 Kill the API part way and start it again to check the job resumes (it should within seconds when
 the old process is gone). Raise `PTS_IMPORT_BG_ITEMS_PER_SEC` on the sandbox for quicker runs.
 
-For a million solves, start dynalite on disk rather than in memory
-(`dynalite({ path: "/some/dir" })`), or the emulator runs out of heap.
+For a million solves, start the emulator with `SIM_DDB_PATH=/some/dir` so dynalite keeps its table
+on disk, or it runs out of heap.
 
 `SANDBOX_API_PORT` picks the API that `uiproxy.mjs` forwards to.
 
